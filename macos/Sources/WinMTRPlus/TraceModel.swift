@@ -70,6 +70,7 @@ final class TraceModel: ObservableObject {
     private var timer: Timer?
     private var finalStatusPending = false
     private(set) var target = ""
+    private(set) var targetAddress: UInt32 = 0
     private(set) var started = Date()
     private(set) var traceMode: TraceMode = .mtr
     private var autostart = false
@@ -146,6 +147,7 @@ final class TraceModel: ObservableObject {
                 return
             }
             target = h
+            targetAddress = addr
             started = Date()
             traceMode = m
             hops = []

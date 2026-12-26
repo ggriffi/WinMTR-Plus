@@ -165,7 +165,10 @@ void WinMTRGraph::PaintTimeline(CDC &dc, const CRect &rc)
 	if(name[0] == '\0') strcpy(name, "no reply");
 
 	CString left, right;
-	left.Format("Hop %d  %s%s", hop + 1, name, m_hop < 0 ? "  (destination)" : "");
+	// Only the target itself is "the destination"; when it never answers, the
+	// last row is just the last router that did.
+	bool isDest = m_net->GetAddr(hop) != 0 && m_net->GetAddr(hop) == (int)ntohl(m_net->last_remote_addr);
+	left.Format("Hop %d  %s%s", hop + 1, name, isDest ? "  (destination)" : "");
 	right.Format("avg %.1f ms   jitter %.1f ms   loss %.1f%%", m_net->GetAvgF(hop), m_net->GetJitter(hop), m_net->GetPercentF(hop));
 	PaintTitle(dc, rc, left, right);
 

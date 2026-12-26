@@ -13,7 +13,7 @@ struct ContentView: View {
             HStack(spacing: 10) {
                 TimelineChart(hop: model.graphHop.map { model.hops[$0] },
                               index: model.graphHop,
-                              isDestination: model.graphHop == model.hops.count - 1 && model.selection == nil)
+                              isDestination: model.graphHop.map { model.hops[$0].address == model.targetAddress } ?? false)
                 RouteChart(hops: model.hops, selected: model.selection) { i in
                     model.selection = i
                 }
@@ -134,33 +134,33 @@ struct HopTableView: View {
         Table(rows, selection: $model.selection) {
             Group {
                 TableColumn("Hostname") { r in cell(r, r.hop.displayName) }
-                    .width(min: 110, ideal: 190)
+                    .width(min: 110, ideal: 170)
                 TableColumn("Nr") { r in cell(r, "\(r.id + 1)", right: true) }
                     .width(28)
                 TableColumn("ASN") { r in cell(r, r.hop.asn.column) }
-                    .width(70)
+                    .width(66)
                 TableColumn("Network") { r in cell(r, r.hop.asn.network) }
-                    .width(min: 100, ideal: 170)
+                    .width(min: 100, ideal: 150)
                 TableColumn("Loss %") { r in cell(r, num(r.hop.loss), right: true) }
-                    .width(52)
+                    .width(50)
                 TableColumn("Sent") { r in cell(r, "\(r.hop.xmit)", right: true) }
-                    .width(44)
+                    .width(40)
                 TableColumn("Recv") { r in cell(r, "\(r.hop.returned)", right: true) }
-                    .width(44)
+                    .width(40)
             }
             Group {
                 TableColumn("Best") { r in cell(r, num(r.hop.best), right: true) }
-                    .width(48)
+                    .width(46)
                 TableColumn("Avrg") { r in cell(r, num(r.hop.avg), right: true) }
-                    .width(48)
+                    .width(46)
                 TableColumn("Worst") { r in cell(r, num(r.hop.worst), right: true) }
-                    .width(48)
+                    .width(46)
                 TableColumn("Last") { r in cell(r, num(r.hop.last), right: true) }
-                    .width(48)
+                    .width(46)
                 TableColumn("StDev") { r in cell(r, num(r.hop.stdev), right: true) }
-                    .width(48)
+                    .width(46)
                 TableColumn("Jitter") { r in cell(r, num(r.hop.jitter), right: true) }
-                    .width(48)
+                    .width(46)
             }
         }
         .contextMenu(forSelectionType: Int.self) { ids in
