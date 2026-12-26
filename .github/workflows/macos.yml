@@ -44,6 +44,15 @@ jobs:
         run: |
           "dist/WinMTR+.app/Contents/MacOS/WinMTRPlus" --report --mode ping --count 3 --interval 0.2 127.0.0.1
 
+      - name: System ping of 1.1.1.1, for comparison (informational)
+        continue-on-error: true
+        run: /sbin/ping -c 3 -t 10 1.1.1.1
+
+      - name: Live ping of 1.1.1.1 (informational)
+        continue-on-error: true
+        run: |
+          "dist/WinMTR+.app/Contents/MacOS/WinMTRPlus" --report --mode ping --count 3 --interval 0.5 1.1.1.1
+
       - name: Live traceroute with ASN lookups to 1.1.1.1 (informational; runners may block ICMP)
         continue-on-error: true
         run: |

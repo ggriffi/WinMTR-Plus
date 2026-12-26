@@ -2,6 +2,32 @@
 
 WinMTR+ 1.1.0 is ggrif's fork of WinMTR 0.92. It fixes crashes and memory-safety bugs and adds MTR/Ping/Traceroute modes, ASN and WHOIS lookups, live graphs, a dark theme, jitter/StDev statistics and CSV export. The original README follows the changes section.
 
+## macOS version
+
+A native macOS app (SwiftUI, macOS 14 Sonoma or later, Apple Silicon and Intel) lives in [`macos/`](macos). It has the same features as the Windows build:
+- **Run modes:** MTR, Ping and Traceroute.
+- **Lookups:** ASN/Network columns and Hop Details / WHOIS.
+- **Graphs:** latency over time and a route overview.
+- **Reports:** text, CSV and HTML, to copy or export.
+- **Appearance:** a dark theme.
+
+It needs no root or admin rights, because macOS allows unprivileged ICMP sockets.
+
+**Install:** download `WinMTR-Plus-<version>-macOS.dmg` from the Releases page and drag WinMTR+ to Applications. The app is ad-hoc signed but not notarized, so the first launch is blocked. To allow it, either:
+- open **System Settings > Privacy & Security**, then click **Open Anyway** for WinMTR+, or
+- run `xattr -dr com.apple.quarantine /Applications/WinMTR+.app`.
+
+**Command line:** the same binary prints a report without opening a window:
+
+```
+/Applications/WinMTR+.app/Contents/MacOS/WinMTRPlus --report --mode trace 1.1.1.1
+/Applications/WinMTR+.app/Contents/MacOS/WinMTRPlus --report --mode ping --count 20 --csv example.com
+```
+
+Run it with `--help` for all options. `open -a WinMTR+ --args --mode ping 8.8.8.8` opens the app and starts pinging.
+
+**Build from source** (Xcode 16 or later): `cd macos && swift test && ./build-app.sh`. The results go to `macos/dist/`. GitHub Actions builds and tests it on every change to `macos/`; see `.github/workflows/macos.yml`.
+
 ## What's new in WinMTR+ 1.1.0
 
 - **Three run modes**, picked from the **Mode** box next to Host (it is remembered), or with `--mode mtr|ping|trace` on the command line:
