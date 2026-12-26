@@ -46,6 +46,9 @@
 
 #include "resource.h"
 
+// Common Controls v6: visual styles, double-buffered list view, dark themes.
+#pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
+
 //-----------------------------------------------------------------------------
 // Branding: change these to rename the app. Everything visible
 // (title bar, status bar, reports, About/Help) is built from them.
@@ -78,6 +81,7 @@
 #define MAX_INTERVAL		60.0
 
 #define SAVED_PINGS 100
+#define GRAPH_SAMPLES 120	// per-hop RTT history kept for the timeline graph
 #define MaxHost 256
 //#define MaxSequence 65536
 #define MaxSequence 32767
@@ -121,7 +125,7 @@ const char MTR_COLS[ MTR_NR_COLS ][10] = {
 };
 
 const int MTR_COL_LENGTH[ MTR_NR_COLS ] = {
-		190, 30, 50, 40, 40, 45, 50, 50, 45, 50, 50
+		200, 30, 60, 48, 48, 46, 52, 54, 46, 54, 54
 };
 
 int gettimeofday(struct timeval* tv, struct timezone *tz);

@@ -45,6 +45,9 @@ BEGIN_MESSAGE_MAP(WinMTRDialog, CDialog)
 	ON_BN_CLICKED(ID_EXPH, OnEXPH)
 	ON_NOTIFY(NM_DBLCLK, IDC_LIST_MTR, OnDblclkList)
 	ON_NOTIFY(NM_CUSTOMDRAW, IDC_LIST_MTR, OnCustomDrawList)
+	ON_NOTIFY(LVN_ITEMCHANGED, IDC_LIST_MTR, OnItemChangedList)
+	ON_MESSAGE(WM_GRAPH_HOP_CLICKED, OnGraphHopClicked)
+	ON_WM_CTLCOLOR()
 	ON_CBN_SELCHANGE(IDC_COMBO_HOST, &WinMTRDialog::OnCbnSelchangeComboHost)
 	ON_CBN_SELENDOK(IDC_COMBO_HOST, &WinMTRDialog::OnCbnSelendokComboHost)
 	ON_CBN_CLOSEUP(IDC_COMBO_HOST, &WinMTRDialog::OnCbnCloseupComboHost)
@@ -104,6 +107,8 @@ void WinMTRDialog::DoDataExchange(CDataExchange* pDX)
 	DDX_Control(pDX, IDC_STATICJ, m_staticJ);
 	DDX_Control(pDX, ID_EXPH, m_buttonExpH);
 	DDX_Control(pDX, ID_EXPT, m_buttonExpT);
+	DDX_Control(pDX, ID_CTTC, m_buttonCTTC);
+	DDX_Control(pDX, ID_CHTC, m_buttonCHTC);
 }
 
 
@@ -131,11 +136,23 @@ BOOL WinMTRDialog::OnInitDialog()
 	statusBar.SetIndicators( sbi,1);
 	statusBar.SetPaneInfo(0, statusBar.GetItemID(0),SBPS_STRETCH, NULL );
 
-	// Full-row select, grid lines, and double buffering (no flicker on refresh)
-	m_listMTR.SetExtendedStyle(m_listMTR.GetExtendedStyle() | LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
+	// Dark theme: buttons, inputs, title bar
+	Theme::ApplyToDialog(this);
+
+	// Full-row select and double buffering (no flicker on refresh). Rows are
+	// striped in OnCustomDrawList instead of grid lines, which can't be recolored.
+	m_listMTR.SetExtendedStyle(m_listMTR.GetExtendedStyle() | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+	m_listMTR.SetBkColor(Theme::Panel);
+	m_listMTR.SetTextBkColor(Theme::Panel);
+	m_listMTR.SetTextColor(Theme::Text);
+	if(m_listMTR.GetHeaderCtrl())
+		m_header.SubclassWindow(m_listMTR.GetHeaderCtrl()->GetSafeHwnd());
 
 	for(int i = 0; i< MTR_NR_COLS; i++)
 		m_listMTR.InsertColumn(i, MTR_COLS[i], i == 0 ? LVCFMT_LEFT : LVCFMT_RIGHT, MTR_COL_LENGTH[i] , -1);
+
+	m_graphTime.Create(WinMTRGraph::TIMELINE, wmtrnet, this, IDC_GRAPH_TIME);
+	m_graphRoute.Create(WinMTRGraph::ROUTE, wmtrnet, this, IDC_GRAPH_ROUTE);
    
 	m_comboHost.SetFocus();
 
@@ -173,6 +190,7 @@ BOOL WinMTRDialog::OnInitDialog()
 
 	// And position the control bars
 	RepositionBars(AFX_IDW_CONTROLBAR_FIRST, AFX_IDW_CONTROLBAR_LAST, 0);
+	LayoutControls();
 
 	InitRegistry();
 
@@ -308,8 +326,8 @@ void WinMTRDialog::OnSizing(UINT fwSide, LPRECT pRect)
 
 	if (iWidth < 700)
 		pRect->right = pRect->left + 700;
-	if (iHeight <250)
-		pRect->bottom = pRect->top + 250;
+	if (iHeight < 480)
+		pRect->bottom = pRect->top + 480;
 }
 
 
@@ -321,50 +339,108 @@ void WinMTRDialog::OnSizing(UINT fwSide, LPRECT pRect)
 void WinMTRDialog::OnSize(UINT nType, int cx, int cy)
 {
 	CDialog::OnSize(nType, cx, cy);
-	CRect r;
+	LayoutControls();
+}
+
+
+//*****************************************************************************
+// WinMTRDialog::LayoutControls
+//
+// Right-aligns the button groups and splits the area below them between
+// the hop list (top) and the two graphs (bottom).
+//*****************************************************************************
+void WinMTRDialog::LayoutControls()
+{
+	if(!::IsWindow(m_listMTR.m_hWnd))
+		return;
+
+	CRect r, lb;
 	GetClientRect(&r);
-	CRect lb;
-	
-	if (::IsWindow(m_staticS.m_hWnd)) {
-		m_staticS.GetWindowRect(&lb);
-		ScreenToClient(&lb);
-		m_staticS.SetWindowPos(NULL, lb.TopLeft().x, lb.TopLeft().y, r.Width()-lb.TopLeft().x-10, lb.Height() , SWP_NOMOVE | SWP_NOZORDER);
+	m_listMTR.GetWindowRect(&lb);
+	ScreenToClient(&lb);
+
+	const int M = lb.left;			// outer margin, taken from the dialog template
+	const int gap = 8;
+	const int right = r.Width() - M;
+
+	// Right-align a button so its right edge lands at x; returns its new left edge.
+	auto placeRight = [&](CWnd &w, int x) -> int {
+		if(!::IsWindow(w.m_hWnd)) return x;
+		CRect b;
+		w.GetWindowRect(&b);
+		ScreenToClient(&b);
+		w.SetWindowPos(NULL, x - b.Width(), b.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+		return x - b.Width();
+	};
+	int x = placeRight(m_buttonExit, right);
+	placeRight(m_buttonOptions, x - gap);
+	x = placeRight(m_buttonExpH, right);
+	placeRight(m_buttonExpT, x - gap);
+
+	int sbH = 0;
+	if(::IsWindow(statusBar.m_hWnd)) {
+		CRect sb;
+		statusBar.GetWindowRect(&sb);
+		sbH = sb.Height();
 	}
 
-	if (::IsWindow(m_staticJ.m_hWnd)) {
-		m_staticJ.GetWindowRect(&lb);
-		ScreenToClient(&lb);
-		m_staticJ.SetWindowPos(NULL, lb.TopLeft().x, lb.TopLeft().y, r.Width() - 21, lb.Height(), SWP_NOMOVE | SWP_NOZORDER);
+	int avail = r.Height() - lb.top - sbH - gap;
+	int graphH = max(150, avail * 48 / 100);
+	int listH = avail - graphH - gap;
+	if(listH < 90) {
+		listH = 90;
+		graphH = max(60, avail - listH - gap);
 	}
 
-	if (::IsWindow(m_buttonExit.m_hWnd)) {
-		m_buttonExit.GetWindowRect(&lb);
-		ScreenToClient(&lb);
-		m_buttonExit.SetWindowPos(NULL, r.Width() - lb.Width()-21, lb.TopLeft().y, lb.Width(), lb.Height() , SWP_NOSIZE | SWP_NOZORDER);
-	}
-	
-	if (::IsWindow(m_buttonExpH.m_hWnd)) {
-		m_buttonExpH.GetWindowRect(&lb);
-		ScreenToClient(&lb);
-		m_buttonExpH.SetWindowPos(NULL, r.Width() - lb.Width()-21, lb.TopLeft().y, lb.Width(), lb.Height() , SWP_NOSIZE | SWP_NOZORDER);
-	}
-	if (::IsWindow(m_buttonExpT.m_hWnd)) {
-		m_buttonExpT.GetWindowRect(&lb);
-		ScreenToClient(&lb);
-		m_buttonExpT.SetWindowPos(NULL, r.Width() - lb.Width()- 103, lb.TopLeft().y, lb.Width(), lb.Height() , SWP_NOSIZE | SWP_NOZORDER);
-	}
+	m_listMTR.SetWindowPos(NULL, M, lb.top, right - M, listH, SWP_NOZORDER);
 
-	if (::IsWindow(m_listMTR.m_hWnd)) {
-		m_listMTR.GetWindowRect(&lb);
-		ScreenToClient(&lb);
-		m_listMTR.SetWindowPos(NULL, lb.TopLeft().x, lb.TopLeft().y, r.Width() - 21, r.Height() - lb.top - 25, SWP_NOMOVE | SWP_NOZORDER);
+	if(::IsWindow(m_graphTime.m_hWnd) && ::IsWindow(m_graphRoute.m_hWnd)) {
+		int y = lb.top + listH + gap;
+		int wTime = (right - M - gap) * 58 / 100;
+		m_graphTime.SetWindowPos(NULL, M, y, wTime, graphH, SWP_NOZORDER);
+		m_graphRoute.SetWindowPos(NULL, M + wTime + gap, y, right - (M + wTime + gap), graphH, SWP_NOZORDER);
 	}
-
-	RepositionBars(AFX_IDW_CONTROLBAR_FIRST, AFX_IDW_CONTROLBAR_LAST,
-				   0, reposQuery, r);
 
 	RepositionBars(AFX_IDW_CONTROLBAR_FIRST, AFX_IDW_CONTROLBAR_LAST, 0);
+	Invalidate(FALSE);
+}
 
+
+//*****************************************************************************
+// WinMTRDialog::OnCtlColor
+//*****************************************************************************
+HBRUSH WinMTRDialog::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
+{
+	return Theme::CtlColor(pDC, pWnd, nCtlColor);
+}
+
+
+//*****************************************************************************
+// Hop selection: list click, route-graph click, or -1 to follow the destination
+//*****************************************************************************
+void WinMTRDialog::SelectHop(int hop)
+{
+	m_graphTime.SetHop(hop);
+	m_graphRoute.SetHop(hop);
+}
+
+void WinMTRDialog::OnItemChangedList(NMHDR* pNMHDR, LRESULT* pResult)
+{
+	NMLISTVIEW *lv = (NMLISTVIEW *)pNMHDR;
+	*pResult = 0;
+	if((lv->uChanged & LVIF_STATE) && (lv->uNewState & LVIS_SELECTED) && !(lv->uOldState & LVIS_SELECTED))
+		SelectHop(lv->iItem);
+}
+
+LRESULT WinMTRDialog::OnGraphHopClicked(WPARAM wParam, LPARAM lParam)
+{
+	int hop = (int)wParam;
+	if(hop >= 0 && hop < m_listMTR.GetItemCount()) {
+		m_listMTR.SetItemState(hop, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+		m_listMTR.EnsureVisible(hop, FALSE);
+	}
+	SelectHop(hop);
+	return 0;
 }
 
 
@@ -477,16 +553,23 @@ void WinMTRDialog::OnCustomDrawList(NMHDR* pNMHDR, LRESULT* pResult)
 		break;
 		case CDDS_ITEMPREPAINT: {
 			int i = (int)cd->nmcd.dwItemSpec;
+			cd->clrText = Theme::Text;
+			cd->clrTextBk = (i % 2) ? Theme::PanelAlt : Theme::Panel;
+			if(m_listMTR.GetItemState(i, LVIS_SELECTED) & LVIS_SELECTED) {
+				// draw the selection ourselves, or the stripe color would hide it
+				cd->clrTextBk = Theme::AccentFill;
+				cd->nmcd.uItemState &= ~CDIS_SELECTED;
+			}
 			if(i < 0 || i >= MAX_HOPS || wmtrnet->GetXmit(i) == 0)
 				break;
 			if(wmtrnet->GetAddr(i) == 0)
-				cd->clrText = RGB(128, 128, 128);
+				cd->clrText = Theme::TextDim;
 			else {
 				double loss = wmtrnet->GetPercentF(i);
 				if(loss >= 20.0)
-					cd->clrText = RGB(200, 0, 0);
+					cd->clrText = Theme::Bad;
 				else if(loss > 0.0)
-					cd->clrText = RGB(200, 110, 0);
+					cd->clrText = Theme::Warn;
 			}
 		}
 		break;
@@ -573,6 +656,7 @@ void WinMTRDialog::OnRestart()
 	}
 	m_comboHost.SetWindowText(sHost);
 	m_listMTR.DeleteAllItems();
+	SelectHop(-1);
 
 	if(!InitMTRNet())
 		return;
@@ -933,6 +1017,9 @@ int WinMTRDialog::DisplayRedraw()
 		sprintf(buf, "%.1f", wmtrnet->GetJitter(i));
 		m_listMTR.SetItem(i, 10, LVIF_TEXT, buf, 0, 0, 0, 0);
 	}
+
+	m_graphTime.Invalidate(FALSE);
+	m_graphRoute.Invalidate(FALSE);
 
 	return 0;
 }

@@ -265,6 +265,8 @@
     <ClCompile Include="WinMTRNet.cpp" />
     <ClCompile Include="WinMTROptions.cpp" />
     <ClCompile Include="WinMTRProperties.cpp" />
+    <ClCompile Include="WinMTRTheme.cpp" />
+    <ClCompile Include="WinMTRGraph.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="WinMTRLicense.h" />
@@ -277,6 +279,8 @@
     <ClInclude Include="WinMTRNet.h" />
     <ClInclude Include="WinMTROptions.h" />
     <ClInclude Include="WinMTRProperties.h" />
+    <ClInclude Include="WinMTRTheme.h" />
+    <ClInclude Include="WinMTRGraph.h" />
   </ItemGroup>
   <ItemGroup>
     <CustomBuild Include="WinMTR.ico" />

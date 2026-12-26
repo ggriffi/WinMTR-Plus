@@ -1,5 +1,6 @@
 #include "WinMTRGlobal.h"
 #include "WinMTRStatusBar.h"
+#include "WinMTRTheme.h"
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -49,6 +50,34 @@ int WinMTRStatusBar::OnCreate(LPCREATESTRUCT lpCreateStruct)
 
 LRESULT WinMTRStatusBar::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
+	// Dark theme: paint the bar ourselves (the stock control ignores text colors).
+	if(message == WM_ERASEBKGND)
+		return TRUE;
+	if(message == WM_PAINT) {
+		PAINTSTRUCT ps;
+		CDC *dc = BeginPaint(&ps);
+		CRect rc;
+		GetClientRect(&rc);
+		dc->FillSolidRect(rc, Theme::Panel);
+		dc->FillSolidRect(rc.left, rc.top, rc.Width(), 1, Theme::Border);
+		if(m_nCount > 0) {
+			CString text = GetPaneText(0);
+			CFont *old = dc->SelectObject(Theme::UIFont());
+			dc->SetBkMode(TRANSPARENT);
+			dc->SetTextColor(Theme::TextDim);
+			CRect tr(rc.left + 10, rc.top + 1, rc.right - 10, rc.bottom);
+			dc->DrawText(text, tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+			dc->SelectObject(old);
+		}
+		EndPaint(&ps);
+		return 0;
+	}
+	if(message == SB_SETTEXT) {
+		LRESULT r = CStatusBar::WindowProc(message, wParam, lParam);
+		Invalidate(FALSE);
+		return r;
+	}
+
 	LRESULT lResult =CStatusBar::WindowProc(message, wParam, lParam);
 	if( message == WM_SIZE ){
 		RepositionControls();

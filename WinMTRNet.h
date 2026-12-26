@@ -35,6 +35,9 @@ struct s_nethost {
   double sumsq;			// sum of squared RTTs, for standard deviation
   unsigned long jitter_total;	// sum of |rtt - previous rtt|
   int jitter_count;		// number of jitter samples
+  int hist[GRAPH_SAMPLES];	// ring buffer of recent RTTs, -1 = no reply
+  int histCount;
+  int histPos;
   char name[255];
 };
 
@@ -75,7 +78,9 @@ public:
 	void	SetAddr(int at, __int32 addr);
 	void	SetName(int at, const char *n);
 	void	RecordReply(int at, int rtt);	// last/best/worst/avg/stdev/jitter/returned, atomically
+	void	RecordLoss(int at);			// no reply: adds a timeout to the graph history
 	void	AddXmit(int at);
+	int		GetHistory(int at, int *out, int max);	// oldest first; returns count
 
 	WinMTRDialog		*wmtrdlg;
 	__int32				last_remote_addr;

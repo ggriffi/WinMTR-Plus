@@ -5,6 +5,10 @@ WinMTR+ 1.0.0 is ggrif's fork of WinMTR 0.92. It fixes crashes and memory-safety
 ## What's new in WinMTR+ 1.0.0
 
 **New features**
+- **Dark theme** throughout: title bar, buttons, inputs, list, header, status bar and every dialog.
+- **Live graphs** below the hop list:
+  - *Latency over time*: RTT for the selected hop over its last 120 pings, with timeouts marked in red and the average as a dotted line. It follows the destination until you pick a hop.
+  - *Route overview*: one bar per hop showing average RTT, colored green, orange or red by loss, with a best-to-worst whisker. Click a bar to select that hop.
 - **StDev and Jitter columns:** standard deviation of RTT and mean jitter (the average change between consecutive replies), shown in the list, the hop details and every export.
 - **Decimal precision:** Loss % and Avg are shown to 0.1 instead of being rounded down to whole numbers.
 - **Color-coded hops:** red for 20%+ loss, orange for some loss, gray for no reply.

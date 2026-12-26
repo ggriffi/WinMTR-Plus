@@ -50,6 +50,7 @@ protected:
 
 	afx_msg void OnLicense();
 
+	afx_msg HBRUSH OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor);
 	DECLARE_MESSAGE_MAP()
 	
 private:

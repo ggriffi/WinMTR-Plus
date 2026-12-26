@@ -25,6 +25,7 @@
 #include "WinMTRMain.h"
 #include "WinMTRDialog.h"
 #include "WinMTRHelp.h"
+#include "WinMTRTheme.h"
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -70,6 +71,7 @@ BOOL WinMTRMain::InitInstance()
 	}
 
 	AfxEnableControlContainer();
+	Theme::InitApp();
 	
 #ifdef _AFXDLL
 	Enable3dControls();			// Call this when using MFC in a shared DLL

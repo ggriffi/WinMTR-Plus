@@ -17,6 +17,11 @@
 
 #include "WinMTRStatusBar.h"
 #include "WinMTRNet.h"
+#include "WinMTRTheme.h"
+#include "WinMTRGraph.h"
+
+#define IDC_GRAPH_TIME	2001
+#define IDC_GRAPH_ROUTE	2002
 
 //*****************************************************************************
 // CLASS:  WinMTRDialog
@@ -55,17 +60,23 @@ public:
 		STOPPING_TO_EXIT
 	};
 
-	CButton	m_buttonOptions;
-	CButton	m_buttonExit;
-	CButton	m_buttonStart;
+	WinMTRDarkButton	m_buttonOptions;
+	WinMTRDarkButton	m_buttonExit;
+	WinMTRDarkButton	m_buttonStart;
 	CComboBox m_comboHost;
 	CListCtrl	m_listMTR;
 
 	CStatic	m_staticS;
 	CStatic	m_staticJ;
 
-	CButton	m_buttonExpT;
-	CButton	m_buttonExpH;
+	WinMTRDarkButton	m_buttonExpT;
+	WinMTRDarkButton	m_buttonExpH;
+	WinMTRDarkButton	m_buttonCTTC;
+	WinMTRDarkButton	m_buttonCHTC;
+
+	WinMTRDarkHeader	m_header;
+	WinMTRGraph			m_graphTime;	// latency over time for the selected hop
+	WinMTRGraph			m_graphRoute;	// per-hop overview
 	
 	int InitMTRNet();
 
@@ -123,6 +134,12 @@ protected:
 
 	afx_msg void OnDblclkList(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnCustomDrawList(NMHDR* pNMHDR, LRESULT* pResult);
+	afx_msg void OnItemChangedList(NMHDR* pNMHDR, LRESULT* pResult);
+	afx_msg LRESULT OnGraphHopClicked(WPARAM wParam, LPARAM lParam);
+	afx_msg HBRUSH OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor);
+
+	void LayoutControls();
+	void SelectHop(int hop);	// -1 = follow destination
 
 	BOOL CopyToClipboard(const CString &text);
 	BOOL SaveToFile(const CString &path, const CString &text);

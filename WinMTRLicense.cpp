@@ -5,6 +5,7 @@
 //*****************************************************************************
 
 #include "WinMTRGlobal.h"
+#include "WinMTRTheme.h"
 #include "WinMTRLicense.h"
 
 #ifdef _DEBUG
@@ -362,6 +363,7 @@ Public License instead of this License."};
 // 
 //*****************************************************************************
 BEGIN_MESSAGE_MAP(WinMTRLicense, CDialog)
+	ON_WM_CTLCOLOR()
 END_MESSAGE_MAP()
 
 
@@ -394,6 +396,7 @@ void WinMTRLicense::DoDataExchange(CDataExchange* pDX)
 BOOL WinMTRLicense::OnInitDialog() 
 {
 	CDialog::OnInitDialog();
+	Theme::ApplyToDialog(this);
 	/*
 	m_editLicense.SetSel(-1, -1);
 	m_editLicense.ReplaceSel(LICENCE_TEXT_1);
@@ -403,3 +406,8 @@ BOOL WinMTRLicense::OnInitDialog()
 	return FALSE;
 }
 
+
+HBRUSH WinMTRLicense::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
+{
+	return Theme::CtlColor(pDC, pWnd, nCtlColor);
+}

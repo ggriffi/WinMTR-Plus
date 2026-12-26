@@ -5,6 +5,7 @@
 //*****************************************************************************
 
 #include "WinMTRGlobal.h"
+#include "WinMTRTheme.h"
 #include "WinMTROptions.h"
 #include "WinMTRLicense.h"
 
@@ -21,6 +22,7 @@ static char THIS_FILE[] = __FILE__;
 // 
 //*****************************************************************************
 BEGIN_MESSAGE_MAP(WinMTROptions, CDialog)
+	ON_WM_CTLCOLOR()
 	ON_BN_CLICKED(ID_LICENSE, OnLicense)
 END_MESSAGE_MAP()
 
@@ -58,6 +60,7 @@ void WinMTROptions::DoDataExchange(CDataExchange* pDX)
 BOOL WinMTROptions::OnInitDialog() 
 {
 	CDialog::OnInitDialog();
+	Theme::ApplyToDialog(this);
 	
 	char strtmp[20];
 	
@@ -130,4 +133,9 @@ void WinMTROptions::OnLicense()
 {
 	WinMTRLicense mtrlicense;
 	mtrlicense.DoModal();
+}
+
+HBRUSH WinMTROptions::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
+{
+	return Theme::CtlColor(pDC, pWnd, nCtlColor);
 }

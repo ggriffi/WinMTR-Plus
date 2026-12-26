@@ -5,6 +5,7 @@
 //*****************************************************************************
 
 #include "WinMTRGlobal.h"
+#include "WinMTRTheme.h"
 #include "WinMTRProperties.h"
 
 #ifdef _DEBUG
@@ -20,6 +21,7 @@ static char THIS_FILE[] = __FILE__;
 // 
 //*****************************************************************************
 BEGIN_MESSAGE_MAP(WinMTRProperties, CDialog)
+	ON_WM_CTLCOLOR()
 END_MESSAGE_MAP()
 
 
@@ -64,6 +66,7 @@ void WinMTRProperties::DoDataExchange(CDataExchange* pDX)
 BOOL WinMTRProperties::OnInitDialog() 
 {
 	CDialog::OnInitDialog();
+	Theme::ApplyToDialog(this);
 	char buf[255];
 	
 	m_editIP.SetWindowText(ip);
@@ -89,3 +92,8 @@ BOOL WinMTRProperties::OnInitDialog()
 	return FALSE;
 }
 
+
+HBRUSH WinMTRProperties::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
+{
+	return Theme::CtlColor(pDC, pWnd, nCtlColor);
+}

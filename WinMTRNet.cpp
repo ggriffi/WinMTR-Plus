@@ -107,6 +107,8 @@ void WinMTRNet::ResetHops()
 		host[i].sumsq = 0.0;
 		host[i].jitter_total = 0;
 		host[i].jitter_count = 0;
+		host[i].histCount = 0;
+		host[i].histPos = 0;
 		memset(host[i].name,0,sizeof(host[i].name));
 	}
 	ReleaseMutex(ghMutex);
@@ -229,7 +231,10 @@ static unsigned __stdcall TraceThread(void *p)
 				break;
 				default:
 					wmtrnet->SetName(hop, IcmpStatusText(icmp_echo_reply->Status));
+					wmtrnet->RecordLoss(hop);
 			}
+		} else {
+			wmtrnet->RecordLoss(hop);
 		}
 
 		// Wait out the rest of the interval in short slices, so Stop/Exit is
@@ -434,7 +439,32 @@ void WinMTRNet::RecordReply(int at, int rtt)
 	h.total += rtt;
 	h.sumsq += (double)rtt * rtt;
 	h.returned++;
+	h.hist[h.histPos] = rtt;
+	h.histPos = (h.histPos + 1) % GRAPH_SAMPLES;
+	if(h.histCount < GRAPH_SAMPLES) h.histCount++;
 	ReleaseMutex(ghMutex);
+}
+
+void WinMTRNet::RecordLoss(int at)
+{
+	WaitForSingleObject(ghMutex, INFINITE);
+	s_nethost &h = host[at];
+	h.hist[h.histPos] = -1;
+	h.histPos = (h.histPos + 1) % GRAPH_SAMPLES;
+	if(h.histCount < GRAPH_SAMPLES) h.histCount++;
+	ReleaseMutex(ghMutex);
+}
+
+int WinMTRNet::GetHistory(int at, int *out, int max)
+{
+	WaitForSingleObject(ghMutex, INFINITE);
+	const s_nethost &h = host[at];
+	int n = h.histCount < max ? h.histCount : max;
+	int start = (h.histPos - n + GRAPH_SAMPLES) % GRAPH_SAMPLES;
+	for(int i = 0; i < n; i++)
+		out[i] = h.hist[(start + i) % GRAPH_SAMPLES];
+	ReleaseMutex(ghMutex);
+	return n;
 }
 
 void WinMTRNet::AddXmit(int at)
