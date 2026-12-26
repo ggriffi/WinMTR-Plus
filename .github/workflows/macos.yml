@@ -58,6 +58,24 @@ jobs:
         run: |
           "dist/WinMTR+.app/Contents/MacOS/WinMTRPlus" --report --mode trace 1.1.1.1
 
+      - name: Screenshot of the running app (informational)
+        continue-on-error: true
+        run: |
+          mkdir -p dist/screens
+          open -n "dist/WinMTR+.app" --args --mode mtr 1.1.1.1
+          sleep 20
+          osascript -e 'tell application "System Events" to set frontmost of (first process whose name is "WinMTRPlus") to true' || true
+          sleep 2
+          screencapture -x dist/screens/mtr.png
+          pkill -x WinMTRPlus || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: macos/dist/screens/
+          if-no-files-found: ignore
+
       - uses: actions/upload-artifact@v4
         with:
           name: WinMTR-Plus-macOS
