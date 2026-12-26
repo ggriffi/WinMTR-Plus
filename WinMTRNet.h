@@ -1,12 +1,9 @@
 //*****************************************************************************
 // FILE:            WinMTRNet.h
 //
-//
 // DESCRIPTION:
-//   
-//
-// NOTES:
-//    
+//   ICMP trace engine: one worker thread per TTL, plus reverse-DNS threads.
+//   All per-hop statistics are guarded by ghMutex.
 //
 //*****************************************************************************
 
@@ -25,15 +22,19 @@ typedef icmp_echo_reply ICMPECHO, *PICMPECHO, FAR *LPICMPECHO;
 #endif
 
 #define ECHO_REPLY_TIMEOUT 5000
+#define MAX_HOPS 30
 
 struct s_nethost {
-  __int32 addr;		// IP as a decimal, big endian
-  int xmit;			// number of PING packets sent
-  int returned;		// number of ICMP echo replies received
+  __int32 addr;			// IP as a decimal, big endian
+  int xmit;				// number of PING packets sent
+  int returned;			// number of ICMP echo replies received
   unsigned long total;	// total time
   int last;				// last time
   int best;				// best time
   int worst;			// worst time
+  double sumsq;			// sum of squared RTTs, for standard deviation
+  unsigned long jitter_total;	// sum of |rtt - previous rtt|
+  int jitter_count;		// number of jitter samples
   char name[255];
 };
 
@@ -57,37 +58,39 @@ public:
 	void	StopTrace();
 
 	int		GetAddr(int at);
-	int		GetName(int at, char *n);
+	int		GetName(int at, char *n);	// n must hold at least 255 chars
 	int		GetBest(int at);
 	int		GetWorst(int at);
 	int		GetAvg(int at);
+	double	GetAvgF(int at);
+	double	GetStDev(int at);
+	double	GetJitter(int at);
 	int		GetPercent(int at);
+	double	GetPercentF(int at);
 	int		GetLast(int at);
 	int		GetReturned(int at);
 	int		GetXmit(int at);
 	int		GetMax();
 
 	void	SetAddr(int at, __int32 addr);
-	void	SetName(int at, char *n);
-	void	SetBest(int at, int current);
-	void	SetWorst(int at, int current);
-	void	SetLast(int at, int last);
-	void	AddReturned(int at);
+	void	SetName(int at, const char *n);
+	void	RecordReply(int at, int rtt);	// last/best/worst/avg/stdev/jitter/returned, atomically
 	void	AddXmit(int at);
 
 	WinMTRDialog		*wmtrdlg;
 	__int32				last_remote_addr;
-	bool				tracing;
+	volatile bool		tracing;
 	bool				initialized;
-    HANDLE				hICMP;
+	HANDLE				hICMP;
 	LPFNICMPCREATEFILE	lpfnIcmpCreateFile;
 	LPFNICMPCLOSEHANDLE lpfnIcmpCloseHandle;
 	LPFNICMPSENDECHO	lpfnIcmpSendEcho;
 private:
 	HINSTANCE			hICMP_DLL;
+	bool				wsaStarted;
 
-    struct s_nethost	host[MaxHost];
-	HANDLE				ghMutex; 
+	struct s_nethost	host[MaxHost];
+	HANDLE				ghMutex;
 };
 
 #endif	// ifndef WINMTRNET_H_

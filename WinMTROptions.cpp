@@ -85,17 +85,38 @@ BOOL WinMTROptions::OnInitDialog()
 void WinMTROptions::OnOK() 
 {
 	char tmpstr[20];
-	
-	useDNS = m_checkDNS.GetCheck();
+	CString msg;
 
 	m_editInterval.GetWindowText(tmpstr, 20);
-	interval = atof(tmpstr);
+	double newInterval = atof(tmpstr);
+	if(newInterval < MIN_INTERVAL || newInterval > MAX_INTERVAL) {
+		msg.Format("Interval must be between %.1f and %.0f seconds.", MIN_INTERVAL, MAX_INTERVAL);
+		AfxMessageBox(msg, MB_ICONWARNING);
+		m_editInterval.SetFocus();
+		return;
+	}
 
 	m_editSize.GetWindowText(tmpstr, 20);
-	pingsize = atoi(tmpstr);
-	
+	int newSize = atoi(tmpstr);
+	if(newSize < MIN_PING_SIZE || newSize > MAX_PING_SIZE) {
+		msg.Format("Ping size must be between %d and %d bytes.", MIN_PING_SIZE, MAX_PING_SIZE);
+		AfxMessageBox(msg, MB_ICONWARNING);
+		m_editSize.SetFocus();
+		return;
+	}
+
 	m_editMaxLRU.GetWindowText(tmpstr, 20);
-	maxLRU = atoi(tmpstr);
+	int newMaxLRU = atoi(tmpstr);
+	if(newMaxLRU < 1 || newMaxLRU > 1000) {
+		AfxMessageBox("Max. hosts in history must be between 1 and 1000.", MB_ICONWARNING);
+		m_editMaxLRU.SetFocus();
+		return;
+	}
+
+	useDNS = m_checkDNS.GetCheck();
+	interval = newInterval;
+	pingsize = newSize;
+	maxLRU = newMaxLRU;
 
 	CDialog::OnOK();
 }

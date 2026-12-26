@@ -1,4 +1,42 @@
-# WinMTR-Official
+# WinMTR+
+
+WinMTR+ 1.0.0 is ggrif's fork of WinMTR 0.92. It fixes crashes and memory-safety bugs and adds jitter/StDev statistics, CSV export and color-coded hops. The original README follows the changes section.
+
+## What's new in WinMTR+ 1.0.0
+
+**New features**
+- **StDev and Jitter columns:** standard deviation of RTT and mean jitter (the average change between consecutive replies), shown in the list, the hop details and every export.
+- **Decimal precision:** Loss % and Avg are shown to 0.1 instead of being rounded down to whole numbers.
+- **Color-coded hops:** red for 20%+ loss, orange for some loss, gray for no reply.
+- **CSV export:** **Export TXT/CSV** saves either format; choose `.csv` in the save dialog.
+- **Better reports:** every report includes the target and start time. Exported files get a default name like `winmtr-github.com-20261226-142500.txt`. HTML reports are styled, and hostnames in them are escaped.
+- **List view:** full-row select, grid lines and flicker-free refresh.
+- **Faster stop:** Stop and Exit respond within about 100 ms instead of waiting out the full ping interval.
+- **Options validation:** interval 0.1-60 s, ping size 0-8192 bytes, history 1-1000.
+
+**Bug fixes**
+- Ping sizes over 8192 bytes overflowed a stack buffer.
+- Copy and export built reports with `strcat` into a fixed 25 KB stack buffer, which could overflow.
+- The command-line parser wrote past the end of the process's command-line buffer and could overflow a 1 KB value buffer.
+- A failed DNS lookup when a trace started dereferenced a null pointer and crashed.
+- Trace threads were waited on through `_beginthread` handles, which can close before the wait; they now use `_beginthreadex`.
+- A trace thread spun at 100% CPU when `IcmpSendEcho` failed immediately.
+- The DNS resolver context leaked when name resolution was off.
+- Registry handles leaked, the `value_size` read size was never initialized, and the history trim deleted one entry too many.
+- The timer released a mutex it did not own, and the trace start had a race between threads.
+- Text exports were written with doubled line endings (`\r\r\n`).
+- The host field was trimmed on the left twice and never on the right.
+- `UACUIAccess=true` stopped the unsigned exe from launching on modern Windows.
+- The ICMP API now loads from `IPHLPAPI.DLL`, with `ICMP.DLL` as a fallback.
+
+**Build:** Visual Studio 2022 (v143) with the **C++ MFC** component. Open `WinMTR.sln` or run
+`msbuild WinMTR.sln /p:Configuration=Release /p:Platform=x64`.
+
+**Rebranding:** the name, author and version are defined in `WinMTRGlobal.h` (`APP_NAME`, `APP_AUTHOR`, `APP_VERSION`). A few strings in `WinMTR.rc` repeat them: the Options, Help and License dialogs, the status bar text and the version info.
+
+---
+
+# Original README (WinMTR 0.92)
 
 Thank you for downloading WinMTR v0.92!
 

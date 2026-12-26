@@ -16,7 +16,6 @@
 	}
 
 #define IPFLAG_DONT_FRAGMENT	0x02
-#define MAX_HOPS				30
 
 struct trace_thread {
 	int			address;
@@ -29,73 +28,74 @@ struct dns_resolver_thread {
 	WinMTRNet	*winmtr;
 };
 
-void TraceThread(void *p);
-void DnsResolverThread(void *p);
+static unsigned __stdcall TraceThread(void *p);
+static void DnsResolverThread(void *p);
 
 WinMTRNet::WinMTRNet(WinMTRDialog *wp) {
-	
+
 	ghMutex = CreateMutex(NULL, FALSE, NULL);
-	tracing=false;
+	tracing = false;
 	initialized = false;
+	wsaStarted = false;
 	wmtrdlg = wp;
-	WSADATA wsaData;
-
-    if( WSAStartup(MAKEWORD(2, 2), &wsaData) ) {
-        AfxMessageBox("Failed initializing windows sockets library!");
-		return;
-    }
-
-    hICMP_DLL =  LoadLibrary(_T("ICMP.DLL"));
-    if (hICMP_DLL == 0) {
-        AfxMessageBox("Failed: Unable to locate ICMP.DLL!");
-        return;
-    }
-
-    /* 
-     * Get pointers to ICMP.DLL functions
-     */
-    lpfnIcmpCreateFile  = (LPFNICMPCREATEFILE)GetProcAddress(hICMP_DLL,"IcmpCreateFile");
-    lpfnIcmpCloseHandle = (LPFNICMPCLOSEHANDLE)GetProcAddress(hICMP_DLL,"IcmpCloseHandle");
-    lpfnIcmpSendEcho    = (LPFNICMPSENDECHO)GetProcAddress(hICMP_DLL,"IcmpSendEcho");
-    if ((!lpfnIcmpCreateFile) || (!lpfnIcmpCloseHandle) || (!lpfnIcmpSendEcho)) {
-        AfxMessageBox("Wrong ICMP.DLL system library !");
-        return;
-    }
-
-    /*
-     * IcmpCreateFile() - Open the ping service
-     */
-    hICMP = (HANDLE) lpfnIcmpCreateFile();
-    if (hICMP == INVALID_HANDLE_VALUE) {
-        AfxMessageBox("Error in ICMP.DLL !");
-        return;
-    }
+	last_remote_addr = 0;
+	hICMP = INVALID_HANDLE_VALUE;
+	hICMP_DLL = NULL;
+	lpfnIcmpCreateFile = NULL;
+	lpfnIcmpCloseHandle = NULL;
+	lpfnIcmpSendEcho = NULL;
 
 	ResetHops();
 
+	WSADATA wsaData;
+	if( WSAStartup(MAKEWORD(2, 2), &wsaData) ) {
+		AfxMessageBox("Failed initializing windows sockets library!");
+		return;
+	}
+	wsaStarted = true;
+
+	// The ICMP API lives in IPHLPAPI.DLL on every supported Windows version;
+	// ICMP.DLL is only a legacy forwarder, kept as a fallback.
+	hICMP_DLL = LoadLibrary(_T("IPHLPAPI.DLL"));
+	if (hICMP_DLL == NULL)
+		hICMP_DLL = LoadLibrary(_T("ICMP.DLL"));
+	if (hICMP_DLL == NULL) {
+		AfxMessageBox("Failed: unable to load the ICMP library (IPHLPAPI.DLL)!");
+		return;
+	}
+
+	lpfnIcmpCreateFile  = (LPFNICMPCREATEFILE)GetProcAddress(hICMP_DLL,"IcmpCreateFile");
+	lpfnIcmpCloseHandle = (LPFNICMPCLOSEHANDLE)GetProcAddress(hICMP_DLL,"IcmpCloseHandle");
+	lpfnIcmpSendEcho    = (LPFNICMPSENDECHO)GetProcAddress(hICMP_DLL,"IcmpSendEcho");
+	if ((!lpfnIcmpCreateFile) || (!lpfnIcmpCloseHandle) || (!lpfnIcmpSendEcho)) {
+		AfxMessageBox("The ICMP system library is missing required functions!");
+		return;
+	}
+
+	hICMP = (HANDLE) lpfnIcmpCreateFile();
+	if (hICMP == INVALID_HANDLE_VALUE) {
+		AfxMessageBox("Error opening an ICMP handle!");
+		return;
+	}
+
 	initialized = true;
-	return;
 }
 
 WinMTRNet::~WinMTRNet()
 {
-	if(initialized) {
-		/*
-		 * IcmpCloseHandle - Close the ICMP handle
-		 */
+	if(hICMP != INVALID_HANDLE_VALUE && lpfnIcmpCloseHandle)
 		lpfnIcmpCloseHandle(hICMP);
-
-		// Shut down...
+	if(hICMP_DLL)
 		FreeLibrary(hICMP_DLL);
-
+	if(wsaStarted)
 		WSACleanup();
-	
+	if(ghMutex)
 		CloseHandle(ghMutex);
-	}
 }
 
 void WinMTRNet::ResetHops()
 {
+	WaitForSingleObject(ghMutex, INFINITE);
 	for(int i = 0; i < MaxHost;i++) {
 		host[i].addr = 0;
 		host[i].xmit = 0;
@@ -104,29 +104,47 @@ void WinMTRNet::ResetHops()
 		host[i].last = 0;
 		host[i].best = 0;
 		host[i].worst = 0;
+		host[i].sumsq = 0.0;
+		host[i].jitter_total = 0;
+		host[i].jitter_count = 0;
 		memset(host[i].name,0,sizeof(host[i].name));
 	}
+	ReleaseMutex(ghMutex);
 }
 
 void WinMTRNet::DoTrace(int address)
 {
 	HANDLE hThreads[MAX_HOPS];
-	tracing = true;
+	int nThreads = 0;
+
+	if(!initialized) return;
 
 	ResetHops();
-
 	last_remote_addr = address;
+	tracing = true;
 
-	// one thread per TTL value
+	// one thread per TTL value. _beginthreadex (not _beginthread) so the
+	// handles stay valid until we close them, which makes the wait safe.
 	for(int i = 0; i < MAX_HOPS; i++) {
 		trace_thread *current = new trace_thread;
 		current->address = address;
 		current->winmtr = this;
 		current->ttl = i + 1;
-		hThreads[i] = (HANDLE)_beginthread(TraceThread, 0 , current);
+		uintptr_t h = _beginthreadex(NULL, 0, TraceThread, current, 0, NULL);
+		if(h == 0) {
+			delete current;
+			continue;
+		}
+		hThreads[nThreads++] = (HANDLE)h;
 	}
 
-	WaitForMultipleObjects(MAX_HOPS, hThreads, TRUE, INFINITE);
+	if(nThreads > 0)
+		WaitForMultipleObjects(nThreads, hThreads, TRUE, INFINITE);
+
+	for(int i = 0; i < nThreads; i++)
+		CloseHandle(hThreads[i]);
+
+	tracing = false;
 }
 
 void WinMTRNet::StopTrace()
@@ -134,129 +152,103 @@ void WinMTRNet::StopTrace()
 	tracing = false;
 }
 
-void TraceThread(void *p)
+static const char *IcmpStatusText(ULONG status)
+{
+	switch(status) {
+		case IP_BUF_TOO_SMALL:			return "Reply buffer too small.";
+		case IP_DEST_NET_UNREACHABLE:	return "Destination network unreachable.";
+		case IP_DEST_HOST_UNREACHABLE:	return "Destination host unreachable.";
+		case IP_DEST_PROT_UNREACHABLE:	return "Destination protocol unreachable.";
+		case IP_DEST_PORT_UNREACHABLE:	return "Destination port unreachable.";
+		case IP_NO_RESOURCES:			return "Insufficient IP resources were available.";
+		case IP_BAD_OPTION:				return "Bad IP option was specified.";
+		case IP_HW_ERROR:				return "Hardware error occurred.";
+		case IP_PACKET_TOO_BIG:			return "Packet was too big.";
+		case IP_REQ_TIMED_OUT:			return "Request timed out.";
+		case IP_BAD_REQ:				return "Bad request.";
+		case IP_BAD_ROUTE:				return "Bad route.";
+		case IP_TTL_EXPIRED_REASSEM:	return "The time to live expired during fragment reassembly.";
+		case IP_PARAM_PROBLEM:			return "Parameter problem.";
+		case IP_SOURCE_QUENCH:			return "Datagrams are arriving too fast to be processed and datagrams may have been discarded.";
+		case IP_OPTION_TOO_BIG:			return "An IP option was too big.";
+		case IP_BAD_DESTINATION:		return "Bad destination.";
+		default:						return "General failure.";
+	}
+}
+
+static unsigned __stdcall TraceThread(void *p)
 {
 	trace_thread* current = (trace_thread*)p;
 	WinMTRNet *wmtrnet = current->winmtr;
-	TRACE_MSG("Threaad with TTL=" << current->ttl << " started.");
+	const int hop = current->ttl - 1;
+	TRACE_MSG("Thread with TTL=" << current->ttl << " started.");
 
-    IPINFO			stIPInfo, *lpstIPInfo;
-    DWORD			dwReplyCount;
-	char			achReqData[8192];
-	int				nDataLen									= wmtrnet->wmtrdlg->pingsize;
-	char			achRepData[sizeof(ICMPECHO) + 8192];
+	IPINFO			stIPInfo;
+	DWORD			dwReplyCount;
+	char			achReqData[MAX_PING_SIZE];
+	// reply = ICMP_ECHO_REPLY + echoed data + room for an ICMP error header
+	char			achRepData[sizeof(ICMPECHO) + MAX_PING_SIZE + 64];
 
+	// Clamp the payload: values above the buffer size used to overflow the stack.
+	int nDataLen = wmtrnet->wmtrdlg->pingsize;
+	if(nDataLen < MIN_PING_SIZE) nDataLen = MIN_PING_SIZE;
+	if(nDataLen > MAX_PING_SIZE) nDataLen = MAX_PING_SIZE;
 
-    /*
-     * Init IPInfo structure
-     */
-    lpstIPInfo				= &stIPInfo;
-    stIPInfo.Ttl			= current->ttl;
-    stIPInfo.Tos			= 0;
-    stIPInfo.Flags			= IPFLAG_DONT_FRAGMENT;
-    stIPInfo.OptionsSize	= 0;
-    stIPInfo.OptionsData	= NULL;
+	stIPInfo.Ttl			= (UCHAR)current->ttl;
+	stIPInfo.Tos			= 0;
+	stIPInfo.Flags			= IPFLAG_DONT_FRAGMENT;
+	stIPInfo.OptionsSize	= 0;
+	stIPInfo.OptionsData	= NULL;
 
-    for (int i=0; i<nDataLen; i++) achReqData[i] = 32; //whitespaces
+	memset(achReqData, ' ', sizeof(achReqData));
 
-    while(wmtrnet->tracing) {
-	    
-		// For some strange reason, ICMP API is not filling the TTL for icmp echo reply
-		// Check if the current thread should be closed
+	while(wmtrnet->tracing) {
+
+		// The ICMP API does not report the reply TTL, so stop threads that
+		// are past the destination hop.
 		if( current->ttl > wmtrnet->GetMax() ) break;
 
-		// NOTE: some servers does not respond back everytime, if TTL expires in transit; e.g. :
-		// ping -n 20 -w 5000 -l 64 -i 7 www.chinapost.com.tw  -> less that half of the replies are coming back from 219.80.240.93
-		// but if we are pinging ping -n 20 -w 5000 -l 64 219.80.240.93  we have 0% loss
-		// A resolution would be:
-		// - as soon as we get a hop, we start pinging directly that hop, with a greater TTL
-		// - a drawback would be that, some servers are configured to reply for TTL transit expire, but not to ping requests, so,
-		// for these servers we'll have 100% loss
-		dwReplyCount = wmtrnet->lpfnIcmpSendEcho(wmtrnet->hICMP, current->address, achReqData, nDataLen, lpstIPInfo, achRepData, sizeof(achRepData), ECHO_REPLY_TIMEOUT);
+		ULONGLONG start = GetTickCount64();
+
+		// NOTE: some routers rate-limit "TTL expired" replies, so a hop in the
+		// middle can show loss even when the destination has none.
+		dwReplyCount = wmtrnet->lpfnIcmpSendEcho(wmtrnet->hICMP, current->address, achReqData, (WORD)nDataLen,
+												&stIPInfo, achRepData, sizeof(achRepData), ECHO_REPLY_TIMEOUT);
 
 		PICMPECHO icmp_echo_reply = (PICMPECHO)achRepData;
 
-		wmtrnet->AddXmit(current->ttl - 1);
+		wmtrnet->AddXmit(hop);
 		if (dwReplyCount != 0) {
-			TRACE_MSG("TTL " << current->ttl << " reply TTL " << icmp_echo_reply->Options.Ttl << " Status " << icmp_echo_reply->Status << " Reply count " << dwReplyCount);
+			TRACE_MSG("TTL " << current->ttl << " Status " << icmp_echo_reply->Status << " Reply count " << dwReplyCount);
 
 			switch(icmp_echo_reply->Status) {
 				case IP_SUCCESS:
 				case IP_TTL_EXPIRED_TRANSIT:
-					wmtrnet->SetLast(current->ttl - 1, icmp_echo_reply->RoundTripTime);
-					wmtrnet->SetBest(current->ttl - 1, icmp_echo_reply->RoundTripTime);
-					wmtrnet->SetWorst(current->ttl - 1, icmp_echo_reply->RoundTripTime);
-					wmtrnet->AddReturned(current->ttl - 1);
-					wmtrnet->SetAddr(current->ttl - 1, icmp_echo_reply->Address);
-				break;
-				case IP_BUF_TOO_SMALL:
-					wmtrnet->SetName(current->ttl - 1, "Reply buffer too small.");
-				break;
-				case IP_DEST_NET_UNREACHABLE:
-					wmtrnet->SetName(current->ttl - 1, "Destination network unreachable.");
-				break;
-				case IP_DEST_HOST_UNREACHABLE:
-					wmtrnet->SetName(current->ttl - 1, "Destination host unreachable.");
-				break;
-				case IP_DEST_PROT_UNREACHABLE:
-					wmtrnet->SetName(current->ttl - 1, "Destination protocol unreachable.");
-				break;
-				case IP_DEST_PORT_UNREACHABLE:
-					wmtrnet->SetName(current->ttl - 1, "Destination port unreachable.");
-				break;
-				case IP_NO_RESOURCES:
-					wmtrnet->SetName(current->ttl - 1, "Insufficient IP resources were available.");
-				break;
-				case IP_BAD_OPTION:
-					wmtrnet->SetName(current->ttl - 1, "Bad IP option was specified.");
-				break;
-				case IP_HW_ERROR:
-					wmtrnet->SetName(current->ttl - 1, "Hardware error occurred.");
-				break;
-				case IP_PACKET_TOO_BIG:
-					wmtrnet->SetName(current->ttl - 1, "Packet was too big.");
-				break;
-				case IP_REQ_TIMED_OUT:
-					wmtrnet->SetName(current->ttl - 1, "Request timed out.");
-				break;
-				case IP_BAD_REQ:
-					wmtrnet->SetName(current->ttl - 1, "Bad request.");
-				break;
-				case IP_BAD_ROUTE:
-					wmtrnet->SetName(current->ttl - 1, "Bad route.");
-				break;
-				case IP_TTL_EXPIRED_REASSEM:
-					wmtrnet->SetName(current->ttl - 1, "The time to live expired during fragment reassembly.");
-				break;
-				case IP_PARAM_PROBLEM:
-					wmtrnet->SetName(current->ttl - 1, "Parameter problem.");
-				break;
-				case IP_SOURCE_QUENCH:
-					wmtrnet->SetName(current->ttl - 1, "Datagrams are arriving too fast to be processed and datagrams may have been discarded.");
-				break;
-				case IP_OPTION_TOO_BIG:
-					wmtrnet->SetName(current->ttl - 1, "An IP option was too big.");
-				break;
-				case IP_BAD_DESTINATION:
-					wmtrnet->SetName(current->ttl - 1, "Bad destination.");
-				break;
-				case IP_GENERAL_FAILURE:
-					wmtrnet->SetName(current->ttl - 1, "General failure.");
+					wmtrnet->RecordReply(hop, (int)icmp_echo_reply->RoundTripTime);
+					wmtrnet->SetAddr(hop, icmp_echo_reply->Address);
 				break;
 				default:
-					wmtrnet->SetName(current->ttl - 1, "General failure.");
+					wmtrnet->SetName(hop, IcmpStatusText(icmp_echo_reply->Status));
 			}
-
-			if(wmtrnet->wmtrdlg->interval * 1000 > icmp_echo_reply->RoundTripTime)
-				Sleep(wmtrnet->wmtrdlg->interval * 1000 - icmp_echo_reply->RoundTripTime);
 		}
 
-    } /* end ping loop */
+		// Wait out the rest of the interval in short slices, so Stop/Exit is
+		// quick. The old code skipped the wait when no reply came back, which
+		// spun at 100% CPU if IcmpSendEcho failed immediately.
+		ULONGLONG intervalMs = (ULONGLONG)(wmtrnet->wmtrdlg->interval * 1000.0);
+		ULONGLONG elapsed = GetTickCount64() - start;
+		while(wmtrnet->tracing && elapsed < intervalMs) {
+			ULONGLONG left = intervalMs - elapsed;
+			Sleep((DWORD)(left < 100 ? left : 100));
+			elapsed = GetTickCount64() - start;
+		}
+
+	} /* end ping loop */
 
 	TRACE_MSG("Thread with TTL=" << current->ttl << " stopped.");
 
-	delete p;
-	_endthread();
+	delete current;
+	return 0;
 }
 
 int WinMTRNet::GetAddr(int at)
@@ -270,18 +262,14 @@ int WinMTRNet::GetAddr(int at)
 int WinMTRNet::GetName(int at, char *n)
 {
 	WaitForSingleObject(ghMutex, INFINITE);
-	if(!strcmp(host[at].name, "")) {
-		int addr = GetAddr(at);
-		sprintf (	n, "%d.%d.%d.%d", 
-							(addr >> 24) & 0xff, 
-							(addr >> 16) & 0xff, 
-							(addr >> 8) & 0xff, 
-							addr & 0xff
-		);
-		if(addr==0)
-			strcpy(n,"");
+	if(host[at].name[0] == '\0') {
+		int addr = ntohl(host[at].addr);
+		if(addr == 0)
+			n[0] = '\0';
+		else
+			sprintf(n, "%d.%d.%d.%d", (addr >> 24) & 0xff, (addr >> 16) & 0xff, (addr >> 8) & 0xff, addr & 0xff);
 	} else {
-		strcpy(n, host[at].name);
+		strcpy(n, host[at].name);	// name[] is always NUL-terminated within 255
 	}
 	ReleaseMutex(ghMutex);
 	return 0;
@@ -311,10 +299,49 @@ int WinMTRNet::GetAvg(int at)
 	return ret;
 }
 
+double WinMTRNet::GetAvgF(int at)
+{
+	WaitForSingleObject(ghMutex, INFINITE);
+	double ret = host[at].returned == 0 ? 0.0 : (double)host[at].total / host[at].returned;
+	ReleaseMutex(ghMutex);
+	return ret;
+}
+
+double WinMTRNet::GetStDev(int at)
+{
+	WaitForSingleObject(ghMutex, INFINITE);
+	double ret = 0.0;
+	int n = host[at].returned;
+	if(n > 1) {
+		double mean = (double)host[at].total / n;
+		double var = host[at].sumsq / n - mean * mean;
+		ret = var > 0.0 ? sqrt(var) : 0.0;
+	}
+	ReleaseMutex(ghMutex);
+	return ret;
+}
+
+double WinMTRNet::GetJitter(int at)
+{
+	WaitForSingleObject(ghMutex, INFINITE);
+	double ret = host[at].jitter_count == 0 ? 0.0 : (double)host[at].jitter_total / host[at].jitter_count;
+	ReleaseMutex(ghMutex);
+	return ret;
+}
+
 int WinMTRNet::GetPercent(int at)
 {
 	WaitForSingleObject(ghMutex, INFINITE);
 	int ret = (host[at].xmit == 0) ? 0 : (100 - (100 * host[at].returned / host[at].xmit));
+	ReleaseMutex(ghMutex);
+	return ret;
+}
+
+double WinMTRNet::GetPercentF(int at)
+{
+	WaitForSingleObject(ghMutex, INFINITE);
+	double ret = (host[at].xmit == 0) ? 0.0 : 100.0 - (100.0 * host[at].returned / host[at].xmit);
+	if(ret < 0.0) ret = 0.0;
 	ReleaseMutex(ghMutex);
 	return ret;
 }
@@ -328,7 +355,7 @@ int WinMTRNet::GetLast(int at)
 }
 
 int WinMTRNet::GetReturned(int at)
-{ 
+{
 	WaitForSingleObject(ghMutex, INFINITE);
 	int ret = host[at].returned;
 	ReleaseMutex(ghMutex);
@@ -336,7 +363,7 @@ int WinMTRNet::GetReturned(int at)
 }
 
 int WinMTRNet::GetXmit(int at)
-{ 
+{
 	WaitForSingleObject(ghMutex, INFINITE);
 	int ret = host[at].xmit;
 	ReleaseMutex(ghMutex);
@@ -369,55 +396,44 @@ void WinMTRNet::SetAddr(int at, __int32 addr)
 {
 	WaitForSingleObject(ghMutex, INFINITE);
 	if(host[at].addr == 0 && addr != 0) {
-		TRACE_MSG("Start DnsResolverThread for new address " << addr << ". Old addr value was " << host[at].addr);
+		TRACE_MSG("New address " << addr << " at hop " << at);
 		host[at].addr = addr;
-		dns_resolver_thread *dnt = new dns_resolver_thread;
-		dnt->index = at;
-		dnt->winmtr = this;
-		if(wmtrdlg->useDNS) _beginthread(DnsResolverThread, 0, dnt);
+		// Only allocate the resolver context when it will be used (it leaked before).
+		if(wmtrdlg->useDNS) {
+			dns_resolver_thread *dnt = new dns_resolver_thread;
+			dnt->index = at;
+			dnt->winmtr = this;
+			if(_beginthread(DnsResolverThread, 0, dnt) == (uintptr_t)-1L)
+				delete dnt;
+		}
 	}
-
 	ReleaseMutex(ghMutex);
 }
 
-void WinMTRNet::SetName(int at, char *n)
+void WinMTRNet::SetName(int at, const char *n)
 {
 	WaitForSingleObject(ghMutex, INFINITE);
-	strcpy(host[at].name, n);
+	strncpy(host[at].name, n, sizeof(host[at].name) - 1);
+	host[at].name[sizeof(host[at].name) - 1] = '\0';
 	ReleaseMutex(ghMutex);
 }
 
-void WinMTRNet::SetBest(int at, int current)
+void WinMTRNet::RecordReply(int at, int rtt)
 {
 	WaitForSingleObject(ghMutex, INFINITE);
-	if(host[at].best > current || host[at].xmit == 1) {
-		host[at].best = current;
-	};
-	if(host[at].worst < current) {
-		host[at].worst = current;
+	s_nethost &h = host[at];
+	if(h.returned > 0) {
+		h.jitter_total += (unsigned long)abs(rtt - h.last);
+		h.jitter_count++;
 	}
-
-	ReleaseMutex(ghMutex);
-}
-
-void WinMTRNet::SetWorst(int at, int current)
-{
-	WaitForSingleObject(ghMutex, INFINITE);
-	ReleaseMutex(ghMutex);
-}
-
-void WinMTRNet::SetLast(int at, int last)
-{
-	WaitForSingleObject(ghMutex, INFINITE);
-	host[at].last = last;
-	host[at].total += last;
-	ReleaseMutex(ghMutex);
-}
-
-void WinMTRNet::AddReturned(int at)
-{
-	WaitForSingleObject(ghMutex, INFINITE);
-	host[at].returned++;
+	if(h.returned == 0 || rtt < h.best)
+		h.best = rtt;
+	if(rtt > h.worst)
+		h.worst = rtt;
+	h.last = rtt;
+	h.total += rtt;
+	h.sumsq += (double)rtt * rtt;
+	h.returned++;
 	ReleaseMutex(ghMutex);
 }
 
@@ -428,28 +444,24 @@ void WinMTRNet::AddXmit(int at)
 	ReleaseMutex(ghMutex);
 }
 
-void DnsResolverThread(void *p)
+static void DnsResolverThread(void *p)
 {
 	TRACE_MSG("DNS resolver thread started.");
 	dns_resolver_thread *dnt = (dns_resolver_thread*)p;
 	WinMTRNet* wn = dnt->winmtr;
 
-	struct hostent *phent ;
-
 	char buf[100];
 	int addr = wn->GetAddr(dnt->index);
-	sprintf (buf, "%d.%d.%d.%d", (addr >> 24) & 0xff, (addr >> 16) & 0xff, (addr >> 8) & 0xff, addr & 0xff);
+	sprintf(buf, "%d.%d.%d.%d", (addr >> 24) & 0xff, (addr >> 16) & 0xff, (addr >> 8) & 0xff, addr & 0xff);
 
 	int haddr = htonl(addr);
-	phent = gethostbyaddr( (const char*)&haddr, sizeof(int), AF_INET);
+	struct hostent *phent = gethostbyaddr( (const char*)&haddr, sizeof(int), AF_INET);
 
-	if(phent) {
+	if(phent && phent->h_name)
 		wn->SetName(dnt->index, phent->h_name);
-	} else {
+	else
 		wn->SetName(dnt->index, buf);
-	}
-	
-	delete p;
+
+	delete dnt;
 	TRACE_MSG("DNS resolver thread stopped.");
-	_endthread();
 }

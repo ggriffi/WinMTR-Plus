@@ -74,7 +74,7 @@ public:
 
 	STATES				state;
 	STATE_TRANSITIONS	transition;
-	HANDLE				traceThreadMutex; 
+	volatile LONG		traceRunning;	// 1 while PingThread is active
 	double				interval;
 	bool				hasIntervalFromCmdLine;
 	int					pingsize;
@@ -91,6 +91,13 @@ public:
 	void SetPingSize(int ps);
 	void SetMaxLRU(int mlru);
 	void SetUseDNS(BOOL udns);
+
+	// Report formats shared by Copy/Export
+	enum REPORT_FORMAT { REPORT_TEXT, REPORT_HTML, REPORT_CSV };
+	CString BuildReport(REPORT_FORMAT fmt);
+
+	CString				m_traceTarget;	// host as typed when the trace started
+	CTime				m_traceStart;
 
 protected:
 	virtual void DoDataExchange(CDataExchange* pDX);
@@ -115,6 +122,10 @@ protected:
 	afx_msg void OnEXPH();
 
 	afx_msg void OnDblclkList(NMHDR* pNMHDR, LRESULT* pResult);
+	afx_msg void OnCustomDrawList(NMHDR* pNMHDR, LRESULT* pResult);
+
+	BOOL CopyToClipboard(const CString &text);
+	BOOL SaveToFile(const CString &path, const CString &text);
 	
 	DECLARE_MESSAGE_MAP()
 public:
@@ -122,6 +133,7 @@ public:
 	afx_msg void OnCbnSelendokComboHost();
 private:
 	void ClearHistory();
+	HKEY OpenAppKey(const char *subkey);	// HKCU\Software\WinMTR\<subkey>, caller closes
 public:
 	afx_msg void OnCbnCloseupComboHost();
 	afx_msg void OnTimer(UINT_PTR nIDEvent);

@@ -46,15 +46,36 @@
 
 #include "resource.h"
 
-#define WINMTR_VERSION	"0.9"
-#define WINMTR_LICENSE	"GPL - GNU Public License"
-#define WINMTR_COPYRIGHT "WinMTR 0.9 (c) 2010-2011 Appnor MSP - Fully Managed Hosting & Cloud Provider www.appnor.com"
-#define WINMTR_HOMEPAGE	"http://WinMTR.sourceforge.net"
+//-----------------------------------------------------------------------------
+// Branding: change these to rename the app. Everything visible
+// (title bar, status bar, reports, About/Help) is built from them.
+// Keep the "Based on" credit: GPL v2 requires preserving original notices.
+//-----------------------------------------------------------------------------
+#define APP_NAME		"WinMTR+"
+#define APP_AUTHOR		"ggrif"
+#define APP_VERSION		"1.0.0"
+#define APP_BASED_ON	"Based on WinMTR 0.92 by Appnor MSP / V. L. Stanimir (GPL v2)"
+
+#define WINMTR_VERSION	APP_VERSION
+#define WINMTR_LICENSE	"GPL v2 - GNU General Public License"
+#define WINMTR_COPYRIGHT APP_NAME " " APP_VERSION " by " APP_AUTHOR ". " APP_BASED_ON
+#define WINMTR_HOMEPAGE	"https://github.com/WinMTR/WinMTR-Official"
+
+#ifdef _WIN64
+#define APP_ARCH "64-bit"
+#else
+#define APP_ARCH "32-bit"
+#endif
 
 #define DEFAULT_PING_SIZE	64
 #define DEFAULT_INTERVAL	1.0
 #define DEFAULT_MAX_LRU		128
 #define DEFAULT_DNS			TRUE
+
+#define MIN_PING_SIZE		0
+#define MAX_PING_SIZE		8192	// size of the request buffer in WinMTRNet
+#define MIN_INTERVAL		0.1
+#define MAX_INTERVAL		60.0
 
 #define SAVED_PINGS 100
 #define MaxHost 256
@@ -83,7 +104,7 @@
 #define IP_HEADER_LENGTH   20
 
 
-#define MTR_NR_COLS 9
+#define MTR_NR_COLS 11
 
 const char MTR_COLS[ MTR_NR_COLS ][10] = {
 		"Hostname",
@@ -94,11 +115,13 @@ const char MTR_COLS[ MTR_NR_COLS ][10] = {
 		"Best",
 		"Avrg",
 		"Worst",
-		"Last"
+		"Last",
+		"StDev",
+		"Jitter"
 };
 
 const int MTR_COL_LENGTH[ MTR_NR_COLS ] = {
-		190, 30, 50, 40, 40, 50, 50, 50, 50
+		190, 30, 50, 40, 40, 45, 50, 50, 45, 50, 50
 };
 
 int gettimeofday(struct timeval* tv, struct timezone *tz);

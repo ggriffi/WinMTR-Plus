@@ -26,6 +26,8 @@
 #include "WinMTRDialog.h"
 #include "WinMTRHelp.h"
 #include <algorithm>
+#include <string>
+#include <vector>
 #include <iostream>
 
 #ifdef _DEBUG
@@ -77,9 +79,14 @@ BOOL WinMTRMain::InitInstance()
 	WinMTRDialog mtrDialog;
 	m_pMainWnd = &mtrDialog;
 
-	if (strlen(m_lpCmdLine)) {	
-		strcat(m_lpCmdLine," ");
-		ParseCommandLineParams(m_lpCmdLine, &mtrDialog);
+	if (strlen(m_lpCmdLine)) {
+		// Work on a copy: appending to m_lpCmdLine wrote past the end of the
+		// process's command-line buffer.
+		std::string cmd(m_lpCmdLine);
+		cmd += " ";
+		std::vector<char> buf(cmd.begin(), cmd.end());
+		buf.push_back('\0');
+		ParseCommandLineParams(&buf[0], &mtrDialog);
 	}
 
 	int nResponse = mtrDialog.DoModal();
@@ -132,14 +139,15 @@ void WinMTRMain::ParseCommandLineParams(LPTSTR cmd, WinMTRDialog *wmtrdlg)
 //
 // 
 //*****************************************************************************
-int WinMTRMain::GetParamValue(LPTSTR cmd, char * param, char sparam, char *value)
+int WinMTRMain::GetParamValue(LPTSTR cmd, const char * param, char sparam, char *value)
 {
 	char *p;
 	
 	char p_long[1024];
 	char p_short[1024];
 	
-	sprintf(p_long,"--%s ", param);
+	_snprintf(p_long, sizeof(p_long) - 1, "--%s ", param);
+	p_long[sizeof(p_long) - 1] = '\0';
 	sprintf(p_short,"-%c ", sparam);
 	
 	if( (p=strstr(cmd, p_long)) ) ;
@@ -156,8 +164,9 @@ int WinMTRMain::GetParamValue(LPTSTR cmd, char * param, char sparam, char *value
 		p++;
 	while(*p==' ') p++;
 	
+	// value is 1024 bytes; an over-long argument used to overflow it
 	int i = 0;
-	while(*p && *p!=' ')
+	while(*p && *p!=' ' && i < 1023)
 		value[i++] = *p++;
 	value[i]='\0';
 
