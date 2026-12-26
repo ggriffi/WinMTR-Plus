@@ -15,3 +15,9 @@ Release_x64/
 Debug_x32/
 Debug_x64/
 .vs/
+
+# macOS (Swift)
+macos/.build/
+macos/dist/
+macos/.swiftpm/
+.DS_Store

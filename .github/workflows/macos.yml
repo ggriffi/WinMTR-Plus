@@ -1,0 +1,65 @@
+name: macOS app
+
+on:
+  push:
+    branches: [master, macos-app]
+    paths: ["macos/**", ".github/workflows/macos.yml"]
+  pull_request:
+    paths: ["macos/**", ".github/workflows/macos.yml"]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Attach the build to this existing release tag (e.g. v1.1.0); leave empty to only build"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: macos
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: Unit tests (includes real ICMP to 127.0.0.1)
+        run: swift test
+
+      - name: Build app bundle, zip and dmg
+        run: bash build-app.sh
+
+      - name: Smoke test - command-line ping of loopback
+        run: |
+          "dist/WinMTR+.app/Contents/MacOS/WinMTRPlus" --report --mode ping --count 3 --interval 0.2 127.0.0.1
+
+      - name: Live traceroute with ASN lookups to 1.1.1.1 (informational; runners may block ICMP)
+        continue-on-error: true
+        run: |
+          "dist/WinMTR+.app/Contents/MacOS/WinMTRPlus" --report --mode trace 1.1.1.1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WinMTR-Plus-macOS
+          path: |
+            macos/dist/*.dmg
+            macos/dist/*.zip
+          if-no-files-found: error
+
+      - name: Attach to release
+        if: github.event_name == 'release' || inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+        run: gh release upload "$TAG" dist/*.dmg dist/*.zip --clobber --repo "$GITHUB_REPOSITORY"
