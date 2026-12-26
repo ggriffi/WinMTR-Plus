@@ -10,6 +10,9 @@ enum Main {
         if opts.report || opts.help {
             exit(CLI.run(opts))
         }
+        // AppKit treats a bare argument such as "1.1.1.1" as a file to open,
+        // and then skips the main window. The host is ours, not a document.
+        UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])
         WinMTRPlusApp.main()
     }
 }
