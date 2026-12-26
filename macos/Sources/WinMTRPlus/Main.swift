@@ -14,8 +14,38 @@ enum Main {
     }
 }
 
+extension Notification.Name {
+    static let openHopDetails = Notification.Name("WinMTRPlus.openHopDetails")
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    /// For CI: WINMTR_SCREENSHOT_DIR=<dir> saves PNGs of the app's own windows
+    /// (no Screen Recording permission needed), opens Hop Details, saves
+    /// again, then quits.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard let dir = ProcessInfo.processInfo.environment["WINMTR_SCREENSHOT_DIR"] else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
+            Self.capture(dir: dir, prefix: "main")
+            NotificationCenter.default.post(name: .openHopDetails, object: nil)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
+            Self.capture(dir: dir, prefix: "details")
+            NSApp.terminate(nil)
+        }
+    }
+
+    static func capture(dir: String, prefix: String) {
+        for (i, w) in NSApp.windows.enumerated() where w.isVisible {
+            guard let view = w.contentView?.superview ?? w.contentView,
+                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            if let data = rep.representation(using: .png, properties: [:]) {
+                try? data.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(prefix)-\(i).png"))
+            }
+        }
+    }
 }
 
 struct WinMTRPlusApp: App {

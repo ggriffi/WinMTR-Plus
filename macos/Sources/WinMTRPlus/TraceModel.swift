@@ -89,6 +89,9 @@ final class TraceModel: ObservableObject {
             host = h
             autostart = true
         }
+        NotificationCenter.default.addObserver(forName: .openHopDetails, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.openSelectedDetails() }
+        }
     }
 
     func appeared() {
