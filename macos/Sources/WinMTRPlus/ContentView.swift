@@ -27,7 +27,7 @@ struct ContentView: View {
                 .truncationMode(.middle)
         }
         .padding(12)
-        .frame(minWidth: 980, minHeight: 620)
+        .frame(minWidth: 940, minHeight: 600)
         .sheet(item: $model.detail) { ref in
             HopDetailView(ref: ref)
         }
@@ -134,13 +134,13 @@ struct HopTableView: View {
         Table(rows, selection: $model.selection) {
             Group {
                 TableColumn("Hostname") { r in cell(r, r.hop.displayName) }
-                    .width(min: 140, ideal: 220)
+                    .width(min: 110, ideal: 190)
                 TableColumn("Nr") { r in cell(r, "\(r.id + 1)", right: true) }
                     .width(28)
                 TableColumn("ASN") { r in cell(r, r.hop.asn.column) }
                     .width(70)
                 TableColumn("Network") { r in cell(r, r.hop.asn.network) }
-                    .width(min: 120, ideal: 230)
+                    .width(min: 100, ideal: 170)
                 TableColumn("Loss %") { r in cell(r, num(r.hop.loss), right: true) }
                     .width(52)
                 TableColumn("Sent") { r in cell(r, "\(r.hop.xmit)", right: true) }
