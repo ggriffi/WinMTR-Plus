@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// again, then quits.
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let dir = ProcessInfo.processInfo.environment["WINMTR_SCREENSHOT_DIR"] else { return }
+        Self.log("hook armed, dir=\(dir)")
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
             Self.capture(dir: dir, prefix: "main")
             NotificationCenter.default.post(name: .openHopDetails, object: nil)
@@ -36,13 +37,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    static func log(_ s: String) {
+        FileHandle.standardError.write(Data(("[screenshot] " + s + "\n").utf8))
+    }
+
     static func capture(dir: String, prefix: String) {
-        for (i, w) in NSApp.windows.enumerated() where w.isVisible {
+        log("\(prefix): \(NSApp.windows.count) windows, active=\(NSApp.isActive), policy=\(NSApp.activationPolicy().rawValue)")
+        for (i, w) in NSApp.windows.enumerated() {
+            log("  #\(i) \(type(of: w)) title='\(w.title)' visible=\(w.isVisible) frame=\(w.frame) content=\(w.contentView.map { "\(type(of: $0))" } ?? "nil")")
+        }
+        for (i, w) in NSApp.windows.enumerated() where w.contentView != nil && w.frame.width > 200 {
             guard let view = w.contentView?.superview ?? w.contentView,
                   let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
             view.cacheDisplay(in: view.bounds, to: rep)
             if let data = rep.representation(using: .png, properties: [:]) {
-                try? data.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(prefix)-\(i).png"))
+                do {
+                    try data.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(prefix)-\(i).png"))
+                    log("  saved \(prefix)-\(i).png")
+                } catch {
+                    log("  write failed: \(error)")
+                }
             }
         }
     }

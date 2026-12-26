@@ -62,9 +62,11 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p dist/screens
-          WINMTR_SCREENSHOT_DIR="$PWD/dist/screens" "dist/WinMTR+.app/Contents/MacOS/WinMTRPlus" --mode mtr 1.1.1.1 &
+          WINMTR_SCREENSHOT_DIR="$PWD/dist/screens" "dist/WinMTR+.app/Contents/MacOS/WinMTRPlus" --mode mtr 1.1.1.1 > dist/screens/app.log 2>&1 &
           sleep 40
           pkill -x WinMTRPlus || true
+          sleep 1
+          cat dist/screens/app.log
           ls -l dist/screens
 
       - uses: actions/upload-artifact@v4
