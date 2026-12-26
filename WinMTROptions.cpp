@@ -49,6 +49,7 @@ void WinMTROptions::DoDataExchange(CDataExchange* pDX)
 	DDX_Control(pDX, IDC_EDIT_INTERVAL, m_editInterval);
 	DDX_Control(pDX, IDC_EDIT_MAX_LRU, m_editMaxLRU);
 	DDX_Control(pDX, IDC_CHECK_DNS, m_checkDNS);
+	DDX_Control(pDX, IDC_CHECK_ASN, m_checkASN);
 }
 
 
@@ -74,6 +75,7 @@ BOOL WinMTROptions::OnInitDialog()
 	m_editMaxLRU.SetWindowText(strtmp);
 
 	m_checkDNS.SetCheck(useDNS);
+	m_checkASN.SetCheck(useASN);
 	
 	m_editInterval.SetFocus();
 	return FALSE;
@@ -117,6 +119,7 @@ void WinMTROptions::OnOK()
 	}
 
 	useDNS = m_checkDNS.GetCheck();
+	useASN = m_checkASN.GetCheck();
 	interval = newInterval;
 	pingsize = newSize;
 	maxLRU = newMaxLRU;

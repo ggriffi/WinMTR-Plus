@@ -7,7 +7,7 @@
 #include "WinMTRGlobal.h"
 #include "WinMTRDialog.h"
 #include "WinMTROptions.h"
-#include "WinMTRProperties.h"
+#include "WinMTRHopInfo.h"
 #include "WinMTRNet.h"
 #include <iostream>
 #include <sstream>
@@ -43,6 +43,8 @@ BEGIN_MESSAGE_MAP(WinMTRDialog, CDialog)
 	ON_BN_CLICKED(ID_CHTC, OnCHTC)
 	ON_BN_CLICKED(ID_EXPT, OnEXPT)
 	ON_BN_CLICKED(ID_EXPH, OnEXPH)
+	ON_BN_CLICKED(ID_HOPINFO, OnHopInfo)
+	ON_CBN_SELCHANGE(IDC_COMBO_MODE, &WinMTRDialog::OnCbnSelchangeComboMode)
 	ON_NOTIFY(NM_DBLCLK, IDC_LIST_MTR, OnDblclkList)
 	ON_NOTIFY(NM_CUSTOMDRAW, IDC_LIST_MTR, OnCustomDrawList)
 	ON_NOTIFY(LVN_ITEMCHANGED, IDC_LIST_MTR, OnItemChangedList)
@@ -70,6 +72,8 @@ WinMTRDialog::WinMTRDialog(CWnd* pParent)
 	m_hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
 	m_autostart = 0;
 	useDNS = DEFAULT_DNS;
+	useASN = DEFAULT_ASN;
+	mode = DEFAULT_MODE;
 	interval = DEFAULT_INTERVAL;
 	pingsize = DEFAULT_PING_SIZE;
 	maxLRU = DEFAULT_MAX_LRU;
@@ -79,6 +83,8 @@ WinMTRDialog::WinMTRDialog(CWnd* pParent)
 	hasPingsizeFromCmdLine = false;
 	hasMaxLRUFromCmdLine = false;
 	hasUseDNSFromCmdLine = false;
+	hasUseASNFromCmdLine = false;
+	hasModeFromCmdLine = false;
 
 	traceRunning = 0;
 	msz_defaulthostname[0] = '\0';
@@ -102,6 +108,8 @@ void WinMTRDialog::DoDataExchange(CDataExchange* pDX)
 	DDX_Control(pDX, IDCANCEL, m_buttonExit);
 	DDX_Control(pDX, ID_RESTART, m_buttonStart);
 	DDX_Control(pDX, IDC_COMBO_HOST, m_comboHost);
+	DDX_Control(pDX, IDC_COMBO_MODE, m_comboMode);
+	DDX_Control(pDX, ID_HOPINFO, m_buttonHopInfo);
 	DDX_Control(pDX, IDC_LIST_MTR, m_listMTR);
 	DDX_Control(pDX, IDC_STATICS, m_staticS);
 	DDX_Control(pDX, IDC_STATICJ, m_staticJ);
@@ -149,7 +157,11 @@ BOOL WinMTRDialog::OnInitDialog()
 		m_header.SubclassWindow(m_listMTR.GetHeaderCtrl()->GetSafeHwnd());
 
 	for(int i = 0; i< MTR_NR_COLS; i++)
-		m_listMTR.InsertColumn(i, MTR_COLS[i], i == 0 ? LVCFMT_LEFT : LVCFMT_RIGHT, MTR_COL_LENGTH[i] , -1);
+		m_listMTR.InsertColumn(i, MTR_COLS[i],
+			(i == COL_HOST || i == COL_ASN || i == COL_NETWORK) ? LVCFMT_LEFT : LVCFMT_RIGHT, MTR_COL_LENGTH[i] , -1);
+
+	for(int i = 0; i < MODE_COUNT; i++)
+		m_comboMode.AddString(MODE_NAMES[i]);
 
 	m_graphTime.Create(WinMTRGraph::TIMELINE, wmtrnet, this, IDC_GRAPH_TIME);
 	m_graphRoute.Create(WinMTRGraph::ROUTE, wmtrnet, this, IDC_GRAPH_ROUTE);
@@ -193,6 +205,7 @@ BOOL WinMTRDialog::OnInitDialog()
 	LayoutControls();
 
 	InitRegistry();
+	m_comboMode.SetCurSel(mode);
 
 	if (m_autostart) {
 		m_comboHost.SetWindowText(msz_defaulthostname);
@@ -272,6 +285,16 @@ BOOL WinMTRDialog::InitRegistry()
 	else if(!hasUseDNSFromCmdLine)
 		useDNS = (BOOL)tmp_dword;
 
+	if(!RegReadDword(hKey, "UseASN", tmp_dword))
+		RegWriteDword(hKey, "UseASN", useASN ? 1 : 0);
+	else if(!hasUseASNFromCmdLine)
+		useASN = (BOOL)tmp_dword;
+
+	if(!RegReadDword(hKey, "Mode", tmp_dword))
+		RegWriteDword(hKey, "Mode", mode);
+	else if(!hasModeFromCmdLine)
+		mode = (int)tmp_dword;
+
 	if(!RegReadDword(hKey, "Interval", tmp_dword))
 		RegWriteDword(hKey, "Interval", (DWORD)(interval * 1000));
 	else if(!hasIntervalFromCmdLine)
@@ -285,6 +308,7 @@ BOOL WinMTRDialog::InitRegistry()
 	if(interval < MIN_INTERVAL) interval = MIN_INTERVAL;
 	if(interval > MAX_INTERVAL) interval = MAX_INTERVAL;
 	if(maxLRU < 1) maxLRU = 1;
+	if(mode < 0 || mode >= MODE_COUNT) mode = DEFAULT_MODE;
 
 	hKey = OpenAppKey("LRU");
 	if(!hKey)
@@ -324,8 +348,8 @@ void WinMTRDialog::OnSizing(UINT fwSide, LPRECT pRect)
 	int iWidth = (pRect->right)-(pRect->left);
 	int iHeight = (pRect->bottom)-(pRect->top);
 
-	if (iWidth < 700)
-		pRect->right = pRect->left + 700;
+	if (iWidth < 820)
+		pRect->right = pRect->left + 820;
 	if (iHeight < 480)
 		pRect->bottom = pRect->top + 480;
 }
@@ -394,6 +418,17 @@ void WinMTRDialog::LayoutControls()
 
 	m_listMTR.SetWindowPos(NULL, M, lb.top, right - M, listH, SWP_NOZORDER);
 
+	// The Network column takes whatever width the other columns leave over.
+	if(m_listMTR.GetHeaderCtrl() && m_listMTR.GetHeaderCtrl()->GetItemCount() == MTR_NR_COLS) {
+		CRect lc;
+		m_listMTR.GetClientRect(&lc);
+		int used = 0;
+		for(int i = 0; i < MTR_NR_COLS; i++)
+			if(i != COL_NETWORK) used += m_listMTR.GetColumnWidth(i);
+		int w = lc.Width() - used - GetSystemMetrics(SM_CXVSCROLL);
+		m_listMTR.SetColumnWidth(COL_NETWORK, max(MTR_COL_LENGTH[COL_NETWORK], w));
+	}
+
 	if(::IsWindow(m_graphTime.m_hWnd) && ::IsWindow(m_graphRoute.m_hWnd)) {
 		int y = lb.top + listH + gap;
 		int wTime = (right - M - gap) * 58 / 100;
@@ -422,6 +457,30 @@ void WinMTRDialog::SelectHop(int hop)
 {
 	m_graphTime.SetHop(hop);
 	m_graphRoute.SetHop(hop);
+}
+
+int WinMTRDialog::SelectedHop()
+{
+	POSITION pos = m_listMTR.GetFirstSelectedItemPosition();
+	return pos ? m_listMTR.GetNextSelectedItem(pos) : -1;
+}
+
+void WinMTRDialog::OpenHopDetails(int hop)
+{
+	int count = m_listMTR.GetItemCount();
+	if(count == 0) {
+		statusBar.SetPaneText(0, "Run a trace first, then pick a hop.");
+		return;
+	}
+	if(hop < 0 || hop >= count)
+		hop = count - 1;	// nothing selected: the destination
+	WinMTRHopInfo dlg(wmtrnet, hop, count, this);
+	dlg.DoModal();
+}
+
+void WinMTRDialog::OnHopInfo()
+{
+	OpenHopDetails(SelectedHop());
 }
 
 void WinMTRDialog::OnItemChangedList(NMHDR* pNMHDR, LRESULT* pResult)
@@ -491,48 +550,9 @@ HCURSOR WinMTRDialog::OnQueryDragIcon()
 void WinMTRDialog::OnDblclkList(NMHDR* pNMHDR, LRESULT* pResult)
 {
 	*pResult = 0;
-
-	if(state == TRACING) {
-
-		POSITION pos = m_listMTR.GetFirstSelectedItemPosition();
-		if(pos!=NULL) {
-			int nItem = m_listMTR.GetNextSelectedItem(pos);
-			WinMTRProperties wmtrprop;
-
-			if(wmtrnet->GetAddr(nItem)==0) {
-				wmtrprop.host[0] = '\0';
-				wmtrprop.ip[0] = '\0';
-				wmtrnet->GetName(nItem, wmtrprop.comment);
-
-				wmtrprop.pck_loss = wmtrprop.pck_sent = wmtrprop.pck_recv = 0;
-
-				wmtrprop.ping_avrg = wmtrprop.ping_last = 0.0;
-				wmtrprop.ping_best = wmtrprop.ping_worst = 0.0;
-			} else {
-				wmtrnet->GetName(nItem, wmtrprop.host);
-				int addr = wmtrnet->GetAddr(nItem);
-				_snprintf(wmtrprop.ip, sizeof(wmtrprop.ip) - 1, "%d.%d.%d.%d",
-							(addr >> 24) & 0xff, (addr >> 16) & 0xff, (addr >> 8) & 0xff, addr & 0xff);
-				wmtrprop.ip[sizeof(wmtrprop.ip) - 1] = '\0';
-
-				_snprintf(wmtrprop.comment, sizeof(wmtrprop.comment) - 1,
-							"Host alive. StDev %.1f ms, jitter %.1f ms.",
-							wmtrnet->GetStDev(nItem), wmtrnet->GetJitter(nItem));
-				wmtrprop.comment[sizeof(wmtrprop.comment) - 1] = '\0';
-
-				wmtrprop.ping_avrg = (float)wmtrnet->GetAvgF(nItem);
-				wmtrprop.ping_last = (float)wmtrnet->GetLast(nItem);
-				wmtrprop.ping_best = (float)wmtrnet->GetBest(nItem);
-				wmtrprop.ping_worst = (float)wmtrnet->GetWorst(nItem);
-
-				wmtrprop.pck_loss = wmtrnet->GetPercent(nItem);
-				wmtrprop.pck_recv = wmtrnet->GetReturned(nItem);
-				wmtrprop.pck_sent = wmtrnet->GetXmit(nItem);
-			}
-
-			wmtrprop.DoModal();
-		}
-	}
+	NMITEMACTIVATE *ia = (NMITEMACTIVATE *)pNMHDR;
+	if(ia->iItem >= 0)
+		OpenHopDetails(ia->iItem);
 }
 
 
@@ -626,6 +646,30 @@ void WinMTRDialog::SetUseDNS(BOOL udns)
 	useDNS = udns;
 }
 
+void WinMTRDialog::SetUseASN(BOOL uasn)
+{
+	useASN = uasn;
+}
+
+void WinMTRDialog::SetMode(int m)
+{
+	if(m >= 0 && m < MODE_COUNT)
+		mode = m;
+}
+
+void WinMTRDialog::OnCbnSelchangeComboMode()
+{
+	int sel = m_comboMode.GetCurSel();
+	if(sel < 0 || sel >= MODE_COUNT)
+		return;
+	mode = sel;
+	HKEY hKey = OpenAppKey("Config");
+	if(hKey) {
+		RegWriteDword(hKey, "Mode", mode);
+		RegCloseKey(hKey);
+	}
+}
+
 
 //*****************************************************************************
 // WinMTRDialog::OnRestart
@@ -697,6 +741,7 @@ void WinMTRDialog::OnOptions()
 	optDlg.SetInterval(interval);
 	optDlg.SetMaxLRU(maxLRU);
 	optDlg.SetUseDNS(useDNS);
+	optDlg.SetUseASN(useASN);
 
 	if(IDOK != optDlg.DoModal())
 		return;
@@ -705,12 +750,14 @@ void WinMTRDialog::OnOptions()
 	interval = optDlg.GetInterval();
 	maxLRU = optDlg.GetMaxLRU();
 	useDNS = optDlg.GetUseDNS();
+	useASN = optDlg.GetUseASN();
 
 	HKEY hKey = OpenAppKey("Config");
 	if(hKey) {
 		RegWriteDword(hKey, "PingSize", pingsize);
 		RegWriteDword(hKey, "MaxLRU", maxLRU);
 		RegWriteDword(hKey, "UseDNS", useDNS ? 1 : 0);
+		RegWriteDword(hKey, "UseASN", useASN ? 1 : 0);
 		RegWriteDword(hKey, "Interval", (DWORD)(interval * 1000));
 		RegCloseKey(hKey);
 	}
@@ -768,6 +815,47 @@ static void FormatIP(int addr, char *buf, size_t len)
 	buf[len - 1] = '\0';
 }
 
+static CString AsnColumn(const AsnInfo &a)
+{
+	if(a.state == AsnInfo::DONE)	return Asn::Label(a);
+	if(a.state == AsnInfo::SPECIAL)	return "-";
+	if(a.state == AsnInfo::PENDING)	return "...";
+	return "";
+}
+
+static CString NetworkColumn(const AsnInfo &a)
+{
+	if(a.state == AsnInfo::DONE || a.state == AsnInfo::SPECIAL) {
+		CString n(a.asname);
+		if(a.state == AsnInfo::DONE && a.cc[0])
+			n += CString(" [") + a.cc + "]";
+		return n;
+	}
+	return "";
+}
+
+//*****************************************************************************
+// WinMTRDialog::BuildAsPath
+//
+// Distinct origin ASes along the route, in order.
+//*****************************************************************************
+CString WinMTRDialog::BuildAsPath()
+{
+	CString path, last;
+	int nh = wmtrnet->GetMax();
+	for(int i = 0; i < nh; i++) {
+		AsnInfo a;
+		wmtrnet->GetAsn(i, a);
+		CString label = Asn::Label(a);
+		if(label.IsEmpty() || label == last)
+			continue;
+		if(!path.IsEmpty()) path += " > ";
+		path += label;
+		last = label;
+	}
+	return path;
+}
+
 //*****************************************************************************
 // WinMTRDialog::BuildReport
 //
@@ -783,21 +871,30 @@ CString WinMTRDialog::BuildReport(REPORT_FORMAT fmt)
 	CTime when = m_traceStart.GetTime() != 0 ? m_traceStart : CTime::GetCurrentTime();
 	CString whenStr = when.Format("%Y-%m-%d %H:%M:%S");
 	CString target = m_traceTarget.IsEmpty() ? CString("(none)") : m_traceTarget;
+	int m = wmtrnet->mode;
+	const char *modeName = (m >= 0 && m < MODE_COUNT) ? MODE_NAMES[m] : "MTR";
+	CString asPath = BuildAsPath();
 
 	if(fmt == REPORT_TEXT) {
 		CString header;
-		header.Format("%3s  %-40s %7s %5s %5s %5s %7s %5s %5s %6s %6s",
-					"Nr", "Host", "Loss%", "Sent", "Recv", "Best", "Avg", "Worst", "Last", "StDev", "Jitter");
+		header.Format("%3s  %-40s %-9s %-24s %7s %5s %5s %5s %7s %5s %5s %6s %6s",
+					"Nr", "Host", "ASN", "Network", "Loss%", "Sent", "Recv", "Best", "Avg", "Worst", "Last", "StDev", "Jitter");
 		CString sep('-', header.GetLength());
 
-		out.Format("%s %s report\r\nTarget:  %s\r\nStarted: %s\r\n\r\n", APP_NAME, APP_VERSION, (LPCTSTR)target, (LPCTSTR)whenStr);
-		out += header + "\r\n" + sep + "\r\n";
+		out.Format("%s %s report\r\nTarget:  %s\r\nMode:    %s\r\nStarted: %s\r\n", APP_NAME, APP_VERSION,
+				   (LPCTSTR)target, modeName, (LPCTSTR)whenStr);
+		if(!asPath.IsEmpty())
+			out += "AS path: " + asPath + "\r\n";
+		out += "\r\n" + header + "\r\n" + sep + "\r\n";
 
 		for(int i = 0; i < nh; i++) {
+			AsnInfo asn;
+			wmtrnet->GetAsn(i, asn);
 			wmtrnet->GetName(i, name);
 			if(name[0] == '\0') strcpy(name, "No response from host");
-			line.Format("%3d  %-40.40s %6.1f%% %5d %5d %5d %7.1f %5d %5d %6.1f %6.1f\r\n",
-						i + 1, name, wmtrnet->GetPercentF(i), wmtrnet->GetXmit(i), wmtrnet->GetReturned(i),
+			line.Format("%3d  %-40.40s %-9.9s %-24.24s %6.1f%% %5d %5d %5d %7.1f %5d %5d %6.1f %6.1f\r\n",
+						i + 1, name, (LPCTSTR)AsnColumn(asn), (LPCTSTR)NetworkColumn(asn),
+						wmtrnet->GetPercentF(i), wmtrnet->GetXmit(i), wmtrnet->GetReturned(i),
 						wmtrnet->GetBest(i), wmtrnet->GetAvgF(i), wmtrnet->GetWorst(i), wmtrnet->GetLast(i),
 						wmtrnet->GetStDev(i), wmtrnet->GetJitter(i));
 			out += line;
@@ -806,14 +903,20 @@ CString WinMTRDialog::BuildReport(REPORT_FORMAT fmt)
 		out += WINMTR_COPYRIGHT "\r\n";
 	}
 	else if(fmt == REPORT_CSV) {
-		out = "Hop,Host,IP,Loss%,Sent,Recv,Best,Avg,Worst,Last,StDev,Jitter,Target,Started\r\n";
+		out = "Hop,Host,IP,ASN,Network,Prefix,Country,Loss%,Sent,Recv,Best,Avg,Worst,Last,StDev,Jitter,Target,Mode,Started\r\n";
 		for(int i = 0; i < nh; i++) {
+			AsnInfo asn;
+			wmtrnet->GetAsn(i, asn);
 			wmtrnet->GetName(i, name);
 			FormatIP(wmtrnet->GetAddr(i), ip, sizeof(ip));
-			line.Format("%d,%s,%s,%.1f,%d,%d,%d,%.1f,%d,%d,%.1f,%.1f,%s,%s\r\n",
-						i + 1, (LPCTSTR)CsvQuote(name), ip, wmtrnet->GetPercentF(i), wmtrnet->GetXmit(i), wmtrnet->GetReturned(i),
+			bool done = asn.state == AsnInfo::DONE;
+			line.Format("%d,%s,%s,%s,%s,%s,%s,%.1f,%d,%d,%d,%.1f,%d,%d,%.1f,%.1f,%s,%s,%s\r\n",
+						i + 1, (LPCTSTR)CsvQuote(name), ip, (LPCTSTR)Asn::Label(asn),
+						(LPCTSTR)CsvQuote(asn.state == AsnInfo::DONE || asn.state == AsnInfo::SPECIAL ? asn.asname : ""),
+						done ? asn.prefix : "", done ? asn.cc : "",
+						wmtrnet->GetPercentF(i), wmtrnet->GetXmit(i), wmtrnet->GetReturned(i),
 						wmtrnet->GetBest(i), wmtrnet->GetAvgF(i), wmtrnet->GetWorst(i), wmtrnet->GetLast(i),
-						wmtrnet->GetStDev(i), wmtrnet->GetJitter(i), (LPCTSTR)CsvQuote(target), (LPCTSTR)whenStr);
+						wmtrnet->GetStDev(i), wmtrnet->GetJitter(i), (LPCTSTR)CsvQuote(target), modeName, (LPCTSTR)whenStr);
 			out += line;
 		}
 	}
@@ -825,22 +928,29 @@ CString WinMTRDialog::BuildReport(REPORT_FORMAT fmt)
 				"tr.warn td{color:#c06e00}tr.bad td{color:#c80000}tr.none td{color:#888}"
 				"p.meta{color:#555}</style></head><body>\r\n",
 				APP_NAME, (LPCTSTR)HtmlEscape(target));
-		line.Format("<h2>%s report</h2>\r\n<p class=\"meta\">Target: <b>%s</b><br>Started: %s</p>\r\n",
-				APP_NAME, (LPCTSTR)HtmlEscape(target), (LPCTSTR)whenStr);
+		line.Format("<h2>%s report</h2>\r\n<p class=\"meta\">Target: <b>%s</b><br>Mode: %s<br>Started: %s",
+				APP_NAME, (LPCTSTR)HtmlEscape(target), modeName, (LPCTSTR)whenStr);
 		out += line;
-		out += "<table>\r\n<tr><th>Nr</th><th>Host</th><th>IP</th><th>Loss %</th><th>Sent</th><th>Recv</th>"
+		if(!asPath.IsEmpty())
+			out += "<br>AS path: " + HtmlEscape(asPath);
+		out += "</p>\r\n";
+		out += "<table>\r\n<tr><th>Nr</th><th>Host</th><th>IP</th><th>ASN</th><th>Network</th><th>Loss %</th><th>Sent</th><th>Recv</th>"
 			   "<th>Best</th><th>Avg</th><th>Worst</th><th>Last</th><th>StDev</th><th>Jitter</th></tr>\r\n";
 
 		for(int i = 0; i < nh; i++) {
+			AsnInfo asn;
+			wmtrnet->GetAsn(i, asn);
 			wmtrnet->GetName(i, name);
 			FormatIP(wmtrnet->GetAddr(i), ip, sizeof(ip));
 			double loss = wmtrnet->GetPercentF(i);
 			const char *cls = ip[0] == '\0' ? "none" : (loss >= 20.0 ? "bad" : (loss > 0.0 ? "warn" : ""));
 			if(name[0] == '\0') strcpy(name, "No response from host");
-			line.Format("<tr class=\"%s\"><td class=\"n\">%d</td><td>%s</td><td>%s</td><td class=\"n\">%.1f</td>"
+			line.Format("<tr class=\"%s\"><td class=\"n\">%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class=\"n\">%.1f</td>"
 						"<td class=\"n\">%d</td><td class=\"n\">%d</td><td class=\"n\">%d</td><td class=\"n\">%.1f</td>"
 						"<td class=\"n\">%d</td><td class=\"n\">%d</td><td class=\"n\">%.1f</td><td class=\"n\">%.1f</td></tr>\r\n",
-						cls, i + 1, (LPCTSTR)HtmlEscape(name), ip, loss, wmtrnet->GetXmit(i), wmtrnet->GetReturned(i),
+						cls, i + 1, (LPCTSTR)HtmlEscape(name), ip,
+						(LPCTSTR)HtmlEscape(AsnColumn(asn)), (LPCTSTR)HtmlEscape(NetworkColumn(asn)),
+						loss, wmtrnet->GetXmit(i), wmtrnet->GetReturned(i),
 						wmtrnet->GetBest(i), wmtrnet->GetAvgF(i), wmtrnet->GetWorst(i), wmtrnet->GetLast(i),
 						wmtrnet->GetStDev(i), wmtrnet->GetJitter(i));
 			out += line;
@@ -986,36 +1096,24 @@ int WinMTRDialog::DisplayRedraw()
 		if(m_listMTR.GetItemCount() <= i )
 			m_listMTR.InsertItem(i, buf);
 		else
-			m_listMTR.SetItem(i, 0, LVIF_TEXT, buf, 0, 0, 0, 0);
+			m_listMTR.SetItemText(i, COL_HOST, buf);
 
-		m_listMTR.SetItem(i, 1, LVIF_TEXT, nr_crt, 0, 0, 0, 0);
+		m_listMTR.SetItemText(i, COL_NR, nr_crt);
 
-		sprintf(buf, "%.1f", wmtrnet->GetPercentF(i));
-		m_listMTR.SetItem(i, 2, LVIF_TEXT, buf, 0, 0, 0, 0);
+		AsnInfo asn;
+		wmtrnet->GetAsn(i, asn);
+		m_listMTR.SetItemText(i, COL_ASN, AsnColumn(asn));
+		m_listMTR.SetItemText(i, COL_NETWORK, NetworkColumn(asn));
 
-		sprintf(buf, "%d", wmtrnet->GetXmit(i));
-		m_listMTR.SetItem(i, 3, LVIF_TEXT, buf, 0, 0, 0, 0);
-
-		sprintf(buf, "%d", wmtrnet->GetReturned(i));
-		m_listMTR.SetItem(i, 4, LVIF_TEXT, buf, 0, 0, 0, 0);
-
-		sprintf(buf, "%d", wmtrnet->GetBest(i));
-		m_listMTR.SetItem(i, 5, LVIF_TEXT, buf, 0, 0, 0, 0);
-
-		sprintf(buf, "%.1f", wmtrnet->GetAvgF(i));
-		m_listMTR.SetItem(i, 6, LVIF_TEXT, buf, 0, 0, 0, 0);
-
-		sprintf(buf, "%d", wmtrnet->GetWorst(i));
-		m_listMTR.SetItem(i, 7, LVIF_TEXT, buf, 0, 0, 0, 0);
-
-		sprintf(buf, "%d", wmtrnet->GetLast(i));
-		m_listMTR.SetItem(i, 8, LVIF_TEXT, buf, 0, 0, 0, 0);
-
-		sprintf(buf, "%.1f", wmtrnet->GetStDev(i));
-		m_listMTR.SetItem(i, 9, LVIF_TEXT, buf, 0, 0, 0, 0);
-
-		sprintf(buf, "%.1f", wmtrnet->GetJitter(i));
-		m_listMTR.SetItem(i, 10, LVIF_TEXT, buf, 0, 0, 0, 0);
+		sprintf(buf, "%.1f", wmtrnet->GetPercentF(i));	m_listMTR.SetItemText(i, COL_LOSS, buf);
+		sprintf(buf, "%d", wmtrnet->GetXmit(i));		m_listMTR.SetItemText(i, COL_SENT, buf);
+		sprintf(buf, "%d", wmtrnet->GetReturned(i));	m_listMTR.SetItemText(i, COL_RECV, buf);
+		sprintf(buf, "%d", wmtrnet->GetBest(i));		m_listMTR.SetItemText(i, COL_BEST, buf);
+		sprintf(buf, "%.1f", wmtrnet->GetAvgF(i));		m_listMTR.SetItemText(i, COL_AVG, buf);
+		sprintf(buf, "%d", wmtrnet->GetWorst(i));		m_listMTR.SetItemText(i, COL_WORST, buf);
+		sprintf(buf, "%d", wmtrnet->GetLast(i));		m_listMTR.SetItemText(i, COL_LAST, buf);
+		sprintf(buf, "%.1f", wmtrnet->GetStDev(i));		m_listMTR.SetItemText(i, COL_STDEV, buf);
+		sprintf(buf, "%.1f", wmtrnet->GetJitter(i));	m_listMTR.SetItemText(i, COL_JITTER, buf);
 	}
 
 	m_graphTime.Invalidate(FALSE);
@@ -1090,7 +1188,7 @@ void PingThread(void *p)
 	// address changed. A failed lookup used to dereference NULL and crash.
 	unsigned long traddr = ResolveIPv4(wmtrdlg->m_traceTarget);
 	if(traddr != INADDR_NONE)
-		wmtrdlg->wmtrnet->DoTrace((int)traddr);
+		wmtrdlg->wmtrnet->DoTrace((int)traddr, wmtrdlg->mode);
 
 	InterlockedExchange(&wmtrdlg->traceRunning, 0);
 }
@@ -1206,8 +1304,18 @@ void WinMTRDialog::Transit(STATES new_state)
 			m_buttonStart.EnableWindow(FALSE);
 			m_buttonStart.SetWindowText("Stop");
 			m_comboHost.EnableWindow(FALSE);
+			m_comboMode.EnableWindow(FALSE);
 			m_buttonOptions.EnableWindow(FALSE);
-			statusBar.SetPaneText(0, "Double click on host name for more information.");
+			{
+				CString msg;
+				if(mode == MODE_PING)
+					msg.Format("Pinging %s ... double-click the row for details and WHOIS.", (LPCTSTR)m_traceTarget);
+				else if(mode == MODE_TRACE)
+					msg.Format("Tracing route to %s (%d probes per hop) ...", (LPCTSTR)m_traceTarget, TRACE_PROBES);
+				else
+					msg.Format("MTR to %s ... double-click a hop for details and WHOIS.", (LPCTSTR)m_traceTarget);
+				statusBar.SetPaneText(0, msg);
+			}
 			// Mark running on the UI thread *before* starting the worker, so the
 			// timer can never see an idle engine during start-up.
 			InterlockedExchange(&traceRunning, 1);
@@ -1225,6 +1333,7 @@ void WinMTRDialog::Transit(STATES new_state)
 			statusBar.SetPaneText(0, CString((LPCSTR)IDS_STRING_SB_NAME) );
 			m_buttonStart.SetWindowText("Start");
 			m_comboHost.EnableWindow(TRUE);
+			m_comboMode.EnableWindow(TRUE);
 			m_buttonOptions.EnableWindow(TRUE);
 			m_comboHost.SetFocus();
 		break;
@@ -1237,6 +1346,7 @@ void WinMTRDialog::Transit(STATES new_state)
 		case TRACING_TO_STOPPING:
 			m_buttonStart.EnableWindow(FALSE);
 			m_comboHost.EnableWindow(FALSE);
+			m_comboMode.EnableWindow(FALSE);
 			m_buttonOptions.EnableWindow(FALSE);
 			wmtrnet->StopTrace();
 			statusBar.SetPaneText(0, "Waiting for last packets in order to stop trace ...");
@@ -1245,11 +1355,13 @@ void WinMTRDialog::Transit(STATES new_state)
 		case IDLE_TO_EXIT:
 			m_buttonStart.EnableWindow(FALSE);
 			m_comboHost.EnableWindow(FALSE);
+			m_comboMode.EnableWindow(FALSE);
 			m_buttonOptions.EnableWindow(FALSE);
 		break;
 		case TRACING_TO_EXIT:
 			m_buttonStart.EnableWindow(FALSE);
 			m_comboHost.EnableWindow(FALSE);
+			m_comboMode.EnableWindow(FALSE);
 			m_buttonOptions.EnableWindow(FALSE);
 			wmtrnet->StopTrace();
 			statusBar.SetPaneText(0, "Waiting for last packets in order to stop trace ...");
@@ -1257,6 +1369,7 @@ void WinMTRDialog::Transit(STATES new_state)
 		case STOPPING_TO_EXIT:
 			m_buttonStart.EnableWindow(FALSE);
 			m_comboHost.EnableWindow(FALSE);
+			m_comboMode.EnableWindow(FALSE);
 			m_buttonOptions.EnableWindow(FALSE);
 		break;
 		default:
@@ -1281,6 +1394,12 @@ void WinMTRDialog::OnTimer(UINT_PTR nIDEvent)
 		if(state != IDLE) {
 			DisplayRedraw();	// show the final numbers
 			Transit(IDLE);
+			if(wmtrnet->completed && wmtrnet->mode == MODE_TRACE) {
+				CString msg, path = BuildAsPath();
+				msg.Format("Traceroute complete: %d hops.%s%s", wmtrnet->GetMax(),
+						   path.IsEmpty() ? "" : "  AS path: ", (LPCTSTR)path);
+				statusBar.SetPaneText(0, msg);
+			}
 		}
 	} else if(call_count % 10 == 0) {
 		if( state == TRACING) Transit(TRACING);

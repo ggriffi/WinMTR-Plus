@@ -56,7 +56,7 @@
 //-----------------------------------------------------------------------------
 #define APP_NAME		"WinMTR+"
 #define APP_AUTHOR		"ggrif"
-#define APP_VERSION		"1.0.0"
+#define APP_VERSION		"1.1.0"
 #define APP_BASED_ON	"Based on WinMTR 0.92 by Appnor MSP / V. L. Stanimir (GPL v2)"
 
 #define WINMTR_VERSION	APP_VERSION
@@ -108,11 +108,33 @@
 #define IP_HEADER_LENGTH   20
 
 
-#define MTR_NR_COLS 11
+// Run modes, selectable on the main window (and --mode on the command line)
+enum TraceMode {
+	MODE_MTR = 0,		// continuous per-hop statistics (classic MTR)
+	MODE_PING = 1,		// continuous ping of the destination only
+	MODE_TRACE = 2		// one traceroute pass, TRACE_PROBES per hop, then stop
+};
+#define MODE_COUNT		3
+#define DEFAULT_MODE	MODE_MTR
+#define DEFAULT_ASN		TRUE
+#define TRACE_PROBES	3		// probes per hop in traceroute mode (like tracert)
+#define TRACE_TIMEOUT	3000	// ms per probe in traceroute mode
+#define PING_TTL		128		// TTL used in ping mode
+
+const char MODE_NAMES[MODE_COUNT][12] = { "MTR", "Ping", "Traceroute" };
+
+// Hop list columns
+enum {
+	COL_HOST, COL_NR, COL_ASN, COL_NETWORK, COL_LOSS, COL_SENT, COL_RECV,
+	COL_BEST, COL_AVG, COL_WORST, COL_LAST, COL_STDEV, COL_JITTER,
+	MTR_NR_COLS
+};
 
 const char MTR_COLS[ MTR_NR_COLS ][10] = {
 		"Hostname",
 		"Nr",
+		"ASN",
+		"Network",
 		"Loss %",
 		"Sent",
 		"Recv",
@@ -125,7 +147,7 @@ const char MTR_COLS[ MTR_NR_COLS ][10] = {
 };
 
 const int MTR_COL_LENGTH[ MTR_NR_COLS ] = {
-		200, 30, 60, 48, 48, 46, 52, 54, 46, 54, 54
+		190, 30, 66, 150, 54, 44, 44, 44, 50, 50, 44, 50, 50
 };
 
 int gettimeofday(struct timeval* tv, struct timezone *tz);

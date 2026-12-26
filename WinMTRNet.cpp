@@ -21,20 +21,32 @@ struct trace_thread {
 	int			address;
 	WinMTRNet	*winmtr;
 	int			ttl;
+	int			hop;		// row the results go to (ttl - 1, or 0 in ping mode)
+	int			probes;		// stop after this many probes; 0 = until stopped
+	DWORD		timeout;	// ms to wait for each reply
+	bool		pastDest;	// stop once the destination answers at a lower TTL
 };
 
-struct dns_resolver_thread {
+// Context for the reverse-DNS and ASN helper threads.
+struct hop_helper_thread {
 	int			index;
+	__int32		addr;		// network byte order, as stored in s_nethost
+	LONG		gen;
 	WinMTRNet	*winmtr;
 };
 
 static unsigned __stdcall TraceThread(void *p);
 static void DnsResolverThread(void *p);
+static void AsnResolverThread(void *p);
 
 WinMTRNet::WinMTRNet(WinMTRDialog *wp) {
 
 	ghMutex = CreateMutex(NULL, FALSE, NULL);
 	tracing = false;
+	completed = false;
+	mode = MODE_MTR;
+	generation = 0;
+	helpers = 0;
 	initialized = false;
 	wsaStarted = false;
 	wmtrdlg = wp;
@@ -83,6 +95,10 @@ WinMTRNet::WinMTRNet(WinMTRDialog *wp) {
 
 WinMTRNet::~WinMTRNet()
 {
+	// DNS/ASN threads hold a pointer to us; give them a moment to finish.
+	for(int waited = 0; InterlockedCompareExchange(&helpers, 0, 0) > 0 && waited < 3000; waited += 50)
+		Sleep(50);
+
 	if(hICMP != INVALID_HANDLE_VALUE && lpfnIcmpCloseHandle)
 		lpfnIcmpCloseHandle(hICMP);
 	if(hICMP_DLL)
@@ -96,6 +112,7 @@ WinMTRNet::~WinMTRNet()
 void WinMTRNet::ResetHops()
 {
 	WaitForSingleObject(ghMutex, INFINITE);
+	InterlockedIncrement(&generation);
 	for(int i = 0; i < MaxHost;i++) {
 		host[i].addr = 0;
 		host[i].xmit = 0;
@@ -110,11 +127,12 @@ void WinMTRNet::ResetHops()
 		host[i].histCount = 0;
 		host[i].histPos = 0;
 		memset(host[i].name,0,sizeof(host[i].name));
+		memset(&host[i].asn,0,sizeof(host[i].asn));
 	}
 	ReleaseMutex(ghMutex);
 }
 
-void WinMTRNet::DoTrace(int address)
+void WinMTRNet::DoTrace(int address, int traceMode)
 {
 	HANDLE hThreads[MAX_HOPS];
 	int nThreads = 0;
@@ -122,16 +140,24 @@ void WinMTRNet::DoTrace(int address)
 	if(!initialized) return;
 
 	ResetHops();
+	mode = traceMode;
 	last_remote_addr = address;
+	completed = false;
 	tracing = true;
 
-	// one thread per TTL value. _beginthreadex (not _beginthread) so the
-	// handles stay valid until we close them, which makes the wait safe.
-	for(int i = 0; i < MAX_HOPS; i++) {
+	// Ping: one thread, full TTL, results in row 0.
+	// MTR/traceroute: one thread per TTL value. _beginthreadex (not
+	// _beginthread) so the handles stay valid until we close them.
+	int count = (mode == MODE_PING) ? 1 : MAX_HOPS;
+	for(int i = 0; i < count; i++) {
 		trace_thread *current = new trace_thread;
 		current->address = address;
 		current->winmtr = this;
-		current->ttl = i + 1;
+		current->ttl = (mode == MODE_PING) ? PING_TTL : i + 1;
+		current->hop = i;
+		current->probes = (mode == MODE_TRACE) ? TRACE_PROBES : 0;
+		current->timeout = (mode == MODE_TRACE) ? TRACE_TIMEOUT : ECHO_REPLY_TIMEOUT;
+		current->pastDest = (mode != MODE_PING);
 		uintptr_t h = _beginthreadex(NULL, 0, TraceThread, current, 0, NULL);
 		if(h == 0) {
 			delete current;
@@ -146,6 +172,7 @@ void WinMTRNet::DoTrace(int address)
 	for(int i = 0; i < nThreads; i++)
 		CloseHandle(hThreads[i]);
 
+	completed = tracing;	// still set = nobody pressed Stop
 	tracing = false;
 }
 
@@ -182,7 +209,8 @@ static unsigned __stdcall TraceThread(void *p)
 {
 	trace_thread* current = (trace_thread*)p;
 	WinMTRNet *wmtrnet = current->winmtr;
-	const int hop = current->ttl - 1;
+	const int hop = current->hop;
+	int sent = 0;
 	TRACE_MSG("Thread with TTL=" << current->ttl << " started.");
 
 	IPINFO			stIPInfo;
@@ -208,14 +236,16 @@ static unsigned __stdcall TraceThread(void *p)
 
 		// The ICMP API does not report the reply TTL, so stop threads that
 		// are past the destination hop.
-		if( current->ttl > wmtrnet->GetMax() ) break;
+		if( current->pastDest && current->ttl > wmtrnet->GetMax() ) break;
+		if( current->probes && sent >= current->probes ) break;
+		sent++;
 
 		ULONGLONG start = GetTickCount64();
 
 		// NOTE: some routers rate-limit "TTL expired" replies, so a hop in the
 		// middle can show loss even when the destination has none.
 		dwReplyCount = wmtrnet->lpfnIcmpSendEcho(wmtrnet->hICMP, current->address, achReqData, (WORD)nDataLen,
-												&stIPInfo, achRepData, sizeof(achRepData), ECHO_REPLY_TIMEOUT);
+												&stIPInfo, achRepData, sizeof(achRepData), current->timeout);
 
 		PICMPECHO icmp_echo_reply = (PICMPECHO)achRepData;
 
@@ -240,7 +270,8 @@ static unsigned __stdcall TraceThread(void *p)
 		// Wait out the rest of the interval in short slices, so Stop/Exit is
 		// quick. The old code skipped the wait when no reply came back, which
 		// spun at 100% CPU if IcmpSendEcho failed immediately.
-		ULONGLONG intervalMs = (ULONGLONG)(wmtrnet->wmtrdlg->interval * 1000.0);
+		// Traceroute sends its probes back to back, like tracert.
+		ULONGLONG intervalMs = current->probes ? 100 : (ULONGLONG)(wmtrnet->wmtrdlg->interval * 1000.0);
 		ULONGLONG elapsed = GetTickCount64() - start;
 		while(wmtrnet->tracing && elapsed < intervalMs) {
 			ULONGLONG left = intervalMs - elapsed;
@@ -377,6 +408,9 @@ int WinMTRNet::GetXmit(int at)
 
 int WinMTRNet::GetMax()
 {
+	if(mode == MODE_PING)
+		return 1;
+
 	WaitForSingleObject(ghMutex, INFINITE);
 	int max = MAX_HOPS;
 
@@ -403,15 +437,57 @@ void WinMTRNet::SetAddr(int at, __int32 addr)
 	if(host[at].addr == 0 && addr != 0) {
 		TRACE_MSG("New address " << addr << " at hop " << at);
 		host[at].addr = addr;
-		// Only allocate the resolver context when it will be used (it leaked before).
-		if(wmtrdlg->useDNS) {
-			dns_resolver_thread *dnt = new dns_resolver_thread;
-			dnt->index = at;
-			dnt->winmtr = this;
-			if(_beginthread(DnsResolverThread, 0, dnt) == (uintptr_t)-1L)
-				delete dnt;
+
+		// Resolver contexts are only allocated when used (one leaked before).
+		void (*helpers_fn[2])(void *) = { NULL, NULL };
+		if(wmtrdlg->useDNS) helpers_fn[0] = DnsResolverThread;
+		if(wmtrdlg->useASN) {
+			helpers_fn[1] = AsnResolverThread;
+			host[at].asn.state = AsnInfo::PENDING;
+		}
+		for(int k = 0; k < 2; k++) {
+			if(!helpers_fn[k]) continue;
+			hop_helper_thread *t = new hop_helper_thread;
+			t->index = at;
+			t->addr = addr;
+			t->gen = generation;
+			t->winmtr = this;
+			InterlockedIncrement(&helpers);
+			if(_beginthread(helpers_fn[k], 0, t) == (uintptr_t)-1L) {
+				InterlockedDecrement(&helpers);
+				delete t;
+			}
 		}
 	}
+	ReleaseMutex(ghMutex);
+}
+
+bool WinMTRNet::StoreName(int at, __int32 addr, LONG gen, const char *n)
+{
+	WaitForSingleObject(ghMutex, INFINITE);
+	bool current = (gen == generation && host[at].addr == addr);
+	if(current) {
+		strncpy(host[at].name, n, sizeof(host[at].name) - 1);
+		host[at].name[sizeof(host[at].name) - 1] = '\0';
+	}
+	ReleaseMutex(ghMutex);
+	return current;
+}
+
+bool WinMTRNet::StoreAsn(int at, __int32 addr, LONG gen, const AsnInfo &info)
+{
+	WaitForSingleObject(ghMutex, INFINITE);
+	bool current = (gen == generation && host[at].addr == addr);
+	if(current)
+		host[at].asn = info;
+	ReleaseMutex(ghMutex);
+	return current;
+}
+
+void WinMTRNet::GetAsn(int at, AsnInfo &out)
+{
+	WaitForSingleObject(ghMutex, INFINITE);
+	out = host[at].asn;
 	ReleaseMutex(ghMutex);
 }
 
@@ -477,21 +553,28 @@ void WinMTRNet::AddXmit(int at)
 static void DnsResolverThread(void *p)
 {
 	TRACE_MSG("DNS resolver thread started.");
-	dns_resolver_thread *dnt = (dns_resolver_thread*)p;
-	WinMTRNet* wn = dnt->winmtr;
+	hop_helper_thread *t = (hop_helper_thread*)p;
 
+	int addr = ntohl(t->addr);
 	char buf[100];
-	int addr = wn->GetAddr(dnt->index);
 	sprintf(buf, "%d.%d.%d.%d", (addr >> 24) & 0xff, (addr >> 16) & 0xff, (addr >> 8) & 0xff, addr & 0xff);
 
-	int haddr = htonl(addr);
-	struct hostent *phent = gethostbyaddr( (const char*)&haddr, sizeof(int), AF_INET);
+	__int32 haddr = t->addr;
+	struct hostent *phent = gethostbyaddr( (const char*)&haddr, sizeof(haddr), AF_INET);
 
-	if(phent && phent->h_name)
-		wn->SetName(dnt->index, phent->h_name);
-	else
-		wn->SetName(dnt->index, buf);
-
-	delete dnt;
+	t->winmtr->StoreName(t->index, t->addr, t->gen, (phent && phent->h_name) ? phent->h_name : buf);
+	t->winmtr->HelperDone();
+	delete t;
 	TRACE_MSG("DNS resolver thread stopped.");
+}
+
+static void AsnResolverThread(void *p)
+{
+	hop_helper_thread *t = (hop_helper_thread*)p;
+
+	AsnInfo info;
+	Asn::Lookup((unsigned long)ntohl(t->addr), info);
+	t->winmtr->StoreAsn(t->index, t->addr, t->gen, info);
+	t->winmtr->HelperDone();
+	delete t;
 }

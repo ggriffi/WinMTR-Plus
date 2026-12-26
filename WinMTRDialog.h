@@ -64,6 +64,7 @@ public:
 	WinMTRDarkButton	m_buttonExit;
 	WinMTRDarkButton	m_buttonStart;
 	CComboBox m_comboHost;
+	CComboBox m_comboMode;
 	CListCtrl	m_listMTR;
 
 	CStatic	m_staticS;
@@ -73,6 +74,7 @@ public:
 	WinMTRDarkButton	m_buttonExpH;
 	WinMTRDarkButton	m_buttonCTTC;
 	WinMTRDarkButton	m_buttonCHTC;
+	WinMTRDarkButton	m_buttonHopInfo;
 
 	WinMTRDarkHeader	m_header;
 	WinMTRGraph			m_graphTime;	// latency over time for the selected hop
@@ -95,6 +97,10 @@ public:
 	int					nrLRU;
 	BOOL				useDNS;
 	bool				hasUseDNSFromCmdLine;
+	BOOL				useASN;
+	bool				hasUseASNFromCmdLine;
+	int					mode;			// TraceMode chosen in the Mode box
+	bool				hasModeFromCmdLine;
 	WinMTRNet*			wmtrnet;
 
 	void SetHostName(const char *host);
@@ -102,10 +108,13 @@ public:
 	void SetPingSize(int ps);
 	void SetMaxLRU(int mlru);
 	void SetUseDNS(BOOL udns);
+	void SetUseASN(BOOL uasn);
+	void SetMode(int m);
 
 	// Report formats shared by Copy/Export
 	enum REPORT_FORMAT { REPORT_TEXT, REPORT_HTML, REPORT_CSV };
 	CString BuildReport(REPORT_FORMAT fmt);
+	CString BuildAsPath();			// "AS7018 > AS3356 > AS13335"
 
 	CString				m_traceTarget;	// host as typed when the trace started
 	CTime				m_traceStart;
@@ -131,6 +140,8 @@ protected:
 	afx_msg void OnCHTC();
 	afx_msg void OnEXPT();
 	afx_msg void OnEXPH();
+	afx_msg void OnHopInfo();
+	afx_msg void OnCbnSelchangeComboMode();
 
 	afx_msg void OnDblclkList(NMHDR* pNMHDR, LRESULT* pResult);
 	afx_msg void OnCustomDrawList(NMHDR* pNMHDR, LRESULT* pResult);
@@ -140,6 +151,8 @@ protected:
 
 	void LayoutControls();
 	void SelectHop(int hop);	// -1 = follow destination
+	int  SelectedHop();			// -1 = none
+	void OpenHopDetails(int hop);
 
 	BOOL CopyToClipboard(const CString &text);
 	BOOL SaveToFile(const CString &path, const CString &text);

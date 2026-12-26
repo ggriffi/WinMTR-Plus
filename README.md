@@ -1,6 +1,24 @@
 # WinMTR+
 
-WinMTR+ 1.0.0 is ggrif's fork of WinMTR 0.92. It fixes crashes and memory-safety bugs and adds jitter/StDev statistics, CSV export and color-coded hops. The original README follows the changes section.
+WinMTR+ 1.1.0 is ggrif's fork of WinMTR 0.92. It fixes crashes and memory-safety bugs and adds MTR/Ping/Traceroute modes, ASN and WHOIS lookups, live graphs, a dark theme, jitter/StDev statistics and CSV export. The original README follows the changes section.
+
+## What's new in WinMTR+ 1.1.0
+
+- **Three run modes**, picked from the **Mode** box next to Host (it is remembered), or with `--mode mtr|ping|trace` on the command line:
+  - *MTR*: the classic continuous per-hop statistics.
+  - *Ping*: continuous ping of the destination only, with the same stats and graphs.
+  - *Traceroute*: one pass with 3 probes per hop (like `tracert`), which stops by itself and shows the AS path in the status bar.
+- **ASN columns:** every hop shows its origin AS and network owner (for example `AS13335  CLOUDFLARENET - Cloudflare, Inc. [AU]`), looked up through Team Cymru's DNS-based IP-to-ASN service. Private, CGNAT, loopback and link-local addresses are labeled instead of looked up. Turn this off in Options.
+- **Hop Details / WHOIS:** double-click a hop, or select it and click **Hop Details / WHOIS** (with no hop selected it opens the destination). The window shows:
+  - the hop's statistics;
+  - the ASN breakdown: ASN, AS name, announced prefix, country, registry and allocation date;
+  - a WHOIS summary: net name, organization, range, CIDR, country, abuse contact and last update;
+  - the full WHOIS record from the right regional registry. It follows IANA and ARIN referrals and runs in the background.
+
+  It has **Copy** and **Open in bgp.he.net** buttons. It replaces the old Host Properties dialog.
+- **Reports** (text, CSV, HTML) now include the mode, the AS path and ASN/Network columns. CSV also has Prefix and Country.
+
+ASN lookups are DNS queries to `asn.cymru.com`. WHOIS uses TCP port 43 to `whois.iana.org` and the registries. Some corporate networks block port 43.
 
 ## What's new in WinMTR+ 1.0.0
 

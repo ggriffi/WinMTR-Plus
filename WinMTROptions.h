@@ -30,6 +30,8 @@ public:
 	void SetInterval(double i)		{ interval = i;   };
 	void SetPingSize(int ps)		{ pingsize = ps;  };
 	void SetMaxLRU(int mlru)		{ maxLRU = mlru;  };
+	void SetUseASN(BOOL uasn)		{ useASN = uasn;  };
+	BOOL GetUseASN()				{ return useASN;  };
 
 	double GetInterval()			{ return interval;   };
 	int GetPingSize()				{ return pingsize;   };
@@ -41,6 +43,7 @@ public:
 	CEdit	m_editInterval;
 	CEdit	m_editMaxLRU;
 	CButton	m_checkDNS;
+	CButton	m_checkASN;
 
 protected:
 	virtual void DoDataExchange(CDataExchange* pDX);
@@ -58,6 +61,7 @@ private:
 	int      pingsize;
 	int		 maxLRU;
 	BOOL     useDNS;
+	BOOL     useASN;
 };
 
 #endif // ifndef WINMTROPTIONS_H_

@@ -12,6 +12,7 @@
 #define IDD_DIALOG_LICENSE              130
 #define IDD_DIALOG_PROPERTIES           131
 #define IDD_DIALOG_HELP                 132
+#define IDD_DIALOG_HOPINFO              133
 #define IDC_EDIT_HOST                   1000
 #define IDC_LIST_MTR                    1001
 #define ID_RESTART                      1002
@@ -40,14 +41,20 @@
 #define IDC_COMBO_HOST                  1024
 #define IDC_EDIT_MAX_LRU                1025
 #define IDC_MFCLINK1                    1026
+#define IDC_COMBO_MODE                  1027
+#define IDC_EDIT_HOPINFO                1028
+#define IDC_BTN_HOPCOPY                 1029
+#define IDC_BTN_HOPBGP                  1030
+#define ID_HOPINFO                      1031
+#define IDC_CHECK_ASN                   1032
 
 // Next default values for new objects
 // 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
-#define _APS_NEXT_RESOURCE_VALUE        135
+#define _APS_NEXT_RESOURCE_VALUE        134
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE         1027
+#define _APS_NEXT_CONTROL_VALUE         1033
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

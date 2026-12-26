@@ -118,6 +118,16 @@ void WinMTRMain::ParseCommandLineParams(LPTSTR cmd, WinMTRDialog *wmtrdlg)
 	if(GetHostNameParamValue(cmd, host_name)) {
 		wmtrdlg->SetHostName(host_name.c_str());
 	}
+	if(GetParamValue(cmd, "mode",'M', value)) {
+		// mtr | ping | trace (also accepts traceroute/tracert and 0/1/2)
+		if(_stricmp(value, "ping") == 0 || strcmp(value, "1") == 0)
+			wmtrdlg->SetMode(MODE_PING);
+		else if(_strnicmp(value, "trace", 5) == 0 || _stricmp(value, "tracert") == 0 || strcmp(value, "2") == 0)
+			wmtrdlg->SetMode(MODE_TRACE);
+		else
+			wmtrdlg->SetMode(MODE_MTR);
+		wmtrdlg->hasModeFromCmdLine = true;
+	}
 	if(GetParamValue(cmd, "interval",'i', value)) {
 		wmtrdlg->SetInterval((float)atof(value));
 		wmtrdlg->hasIntervalFromCmdLine = true;
