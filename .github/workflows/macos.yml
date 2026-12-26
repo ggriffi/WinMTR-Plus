@@ -58,24 +58,6 @@ jobs:
         run: |
           "dist/WinMTR+.app/Contents/MacOS/WinMTRPlus" --report --mode trace 1.1.1.1
 
-      - name: Screenshots of the running app (informational)
-        continue-on-error: true
-        run: |
-          mkdir -p dist/screens
-          WINMTR_SCREENSHOT_DIR="$PWD/dist/screens" "dist/WinMTR+.app/Contents/MacOS/WinMTRPlus" --mode mtr 1.1.1.1 > dist/screens/app.log 2>&1 &
-          sleep 40
-          pkill -x WinMTRPlus || true
-          sleep 1
-          cat dist/screens/app.log
-          ls -l dist/screens
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: screenshots
-          path: macos/dist/screens/
-          if-no-files-found: ignore
-
       - uses: actions/upload-artifact@v4
         with:
           name: WinMTR-Plus-macOS
@@ -90,3 +72,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
         run: gh release upload "$TAG" dist/*.dmg dist/*.zip --clobber --repo "$GITHUB_REPOSITORY"
+
+  # The UI needs Metal, which GitHub's Intel macOS VMs lack; Apple Silicon
+  # runners have it. Informational only: never blocks a build or release.
+  screenshots:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: WinMTR-Plus-macOS
+
+      - name: Run the app and capture its windows
+        run: |
+          ditto -x -k WinMTR-Plus-*-macOS.zip .
+          mkdir -p screens
+          WINMTR_SCREENSHOT_DIR="$PWD/screens" "WinMTR+.app/Contents/MacOS/WinMTRPlus" --mode mtr 1.1.1.1 > screens/app.log 2>&1 &
+          sleep 40
+          pkill -x WinMTRPlus || true
+          sleep 1
+          cat screens/app.log
+          ls -l screens
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screens/
+          if-no-files-found: ignore
